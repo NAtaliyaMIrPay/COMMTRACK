@@ -7,7 +7,8 @@ from textual.widgets import Checkbox, DataTable, Input, Select
 from commtrack.config import Config
 from commtrack.db import Database
 from commtrack.tui.app import CommTrackApp
-from commtrack.tui.details import ClientDetailScreen
+from commtrack.tui.deadline import DeadlineEditor
+from commtrack.tui.details import ClientDetailScreen, OrderDetailScreen
 from commtrack.tui.forms import SettingsFormScreen
 
 
@@ -22,12 +23,16 @@ def test_tui_commission_payment_and_detail(tmp_path):
             app.screen.query_one("#title", Input).value = "TUI portrait"
             app.screen.query_one("#price", Input).value = "1500"
             app.screen.query_one("#currency", Input).value = "RUB"
-            app.screen.query_one("#deadline", Input).value = "+7d"
+            editor = app.screen.query_one("#deadline-editor", DeadlineEditor)
+            editor.query_one("#deadline-preset", Select).value = "custom"
+            editor.query_one("#deadline-days", Input).value = "5"
+            await pilot.pause()
             await pilot.click("#save")
             await pilot.pause()
             assert type(app.screen).__name__ == "MainScreen"
             orders = app.service.list_orders()
             assert len(orders) == 1
+            assert orders[0].deadline_days == 5
             assert app.screen.query_one("#dash-table", DataTable).row_count == 1
 
             table = app.screen.query_one("#dash-table", DataTable)
@@ -95,13 +100,14 @@ def test_tui_ych_project_and_slot(tmp_path):
             app.screen.query_one("#title", Input).value = "YCH Autumn"
             app.screen.query_one("#price", Input).value = "3000"
             app.screen.query_one("#slots", Input).value = "2"
-            app.screen.query_one("#deadline", Input).value = "+10d"
             await pilot.click("#save")
             await pilot.pause()
             assert type(app.screen).__name__ == "MainScreen"
             projects = app.service.list_ych_projects()
             assert len(projects) == 1
-            assert len(app.service.list_ych_slots(projects[0].id)) == 2
+            slots = app.service.list_ych_slots(projects[0].id)
+            assert len(slots) == 2
+            assert all(slot.deadline_date is None for slot in slots)
             assert app.screen.query_one("#project-table", DataTable).row_count == 1
             assert app.screen.query_one("#slot-table", DataTable).row_count == 2
 
@@ -111,11 +117,19 @@ def test_tui_ych_project_and_slot(tmp_path):
             app.screen.query_one("#client", Select).value = client.id
             await pilot.pause()
             app.screen.query_one("#status", Select).value = "reserved"
+            editor = app.screen.query_one("#slot-deadline-editor", DeadlineEditor)
+            assert editor.display is True
+            editor.query_one("#deadline-preset", Select).value = "custom"
+            editor.query_one("#deadline-days", Input).value = "3"
+            await pilot.pause()
             app.screen.query_one("#price", Input).value = "3500"
             await pilot.click("#save")
             await pilot.pause()
             assert type(app.screen).__name__ == "MainScreen"
-            assert len(app.service.list_ych_slots(projects[0].id)) == 3
+            slots = app.service.list_ych_slots(projects[0].id)
+            assert len(slots) == 3
+            reserved = next(slot for slot in slots if slot.status == "reserved")
+            assert reserved.deadline_days == 3
 
     asyncio.run(scenario())
 
@@ -202,9 +216,44 @@ def test_tui_settings_writes_custom_config(tmp_path):
             app.push_screen(SettingsFormScreen())
             await pilot.pause()
             app.screen.query_one("#due_days", Input).value = "7"
+            app.screen.query_one("#default_deadline_days", Input).value = "10"
             await pilot.click("#save")
             await pilot.pause()
             assert app.config.due_soon_days == 7
-            assert "due_soon_days = 7" in config_path.read_text(encoding="utf-8")
+            assert app.config.default_deadline_days == 10
+            text = config_path.read_text(encoding="utf-8")
+            assert "due_soon_days = 7" in text
+            assert "default_deadline_days = 10" in text
+
+    asyncio.run(scenario())
+
+
+def test_tui_open_slot_has_no_deadline_until_booking(tmp_path):
+    async def scenario():
+        app = CommTrackApp(Database(tmp_path / "tui.db"), Config())
+        client = app.service.add_client("Alice")
+        project = app.service.add_ych_project("YCH", slots_total=1, auto_create_slots=True)
+        slot = app.service.list_ych_slots(project.id)[0]
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            app.push_screen(OrderDetailScreen(app.service, slot.id))
+            await pilot.pause()
+            from textual.widgets import Button
+
+            assert app.screen.query_one("#deadline", Button).disabled is True
+            await pilot.click("#edit")
+            await pilot.pause()
+            editor = app.screen.query_one("#slot-deadline-editor", DeadlineEditor)
+            assert editor.display is False
+            app.screen.query_one("#client", Select).value = client.id
+            await pilot.pause()
+            assert app.screen.query_one("#status", Select).value == "reserved"
+            assert editor.display is True
+            await pilot.click("#save")
+            await pilot.pause()
+            booked = app.service.get_order(slot.id)
+            assert booked.status == "reserved"
+            assert booked.deadline_days == 14
+            assert booked.deadline_date is not None
 
     asyncio.run(scenario())

@@ -37,8 +37,8 @@ def test_cli_workflow(tmp_path):
             "1",
             "--price",
             "5000",
-            "--due",
-            "+7d",
+            "--days",
+            "7",
             "--param",
             "size=A4",
         ],
@@ -59,6 +59,7 @@ def test_cli_workflow(tmp_path):
     result = invoke(["show", "1", "--json"], db, config)
     data = json.loads(result.output)
     assert data["order"]["params"] == {"size": "A4"}
+    assert data["order"]["deadline_days"] == 7
     assert data["client"]["contacts"][0]["platform"] == "telegram"
 
     result = invoke(["today", "--json"], db, config)
@@ -75,6 +76,16 @@ def test_cli_workflow(tmp_path):
     assert "В работе" in result.output
     result = invoke(["due", "1", "2026-12-05 18:00"], db, config)
     assert "05.12.2026 18:00" in result.output
+    result = invoke(["show", "1", "--json"], db, config)
+    assert json.loads(result.output)["order"]["deadline_days"] is None
+    result = invoke(["due", "1", "--days", "3"], db, config)
+    assert "3 дня от создания" in result.output
+    result = invoke(["show", "1", "--json"], db, config)
+    assert json.loads(result.output)["order"]["deadline_days"] == 3
+    result = invoke(["edit", "1", "--days", "5"], db, config)
+    assert "5 дней" in result.output
+    result = invoke(["show", "1", "--json"], db, config)
+    assert json.loads(result.output)["order"]["deadline_days"] == 5
     result = invoke(["edit", "1", "--title", "Portrait v2"], db, config)
     assert "Portrait v2" in result.output
 
@@ -84,7 +95,7 @@ def test_cli_ych_and_contacts(tmp_path):
     config = tmp_path / "config.toml"
     invoke(["client", "add", "--name", "Alice"], db, config)
     invoke(
-        ["ych", "new", "YCH Autumn", "--price", "3000", "--slots", "2", "--due", "+10d"],
+        ["ych", "new", "YCH Autumn", "--price", "3000", "--slots", "2"],
         db,
         config,
     )
@@ -92,6 +103,7 @@ def test_cli_ych_and_contacts(tmp_path):
     data = json.loads(result.output)
     assert data["project"]["slots_created"] == 2
     assert len(data["slots"]) == 2
+    assert all(slot["deadline_date"] is None for slot in data["slots"])
 
     invoke(
         [
@@ -113,7 +125,9 @@ def test_cli_ych_and_contacts(tmp_path):
     result = invoke(["list", "--type", "ych", "--json"], db, config)
     data = json.loads(result.output)
     assert len(data) == 3
-    assert any(order["slot_number"] == 3 for order in data)
+    slot = next(order for order in data if order["slot_number"] == 3)
+    assert slot["deadline_days"] == 14
+    assert slot["deadline_date"] is not None
 
     invoke(
         ["client", "contact-add", "1", "--platform", "discord", "--handle", "123456789"],
@@ -163,13 +177,14 @@ def test_cli_export_backup_and_init(tmp_path):
 
     init_config = tmp_path / "init.toml"
     invoke(
-        ["init", "--currency", "USD", "--due-days", "5"],
+        ["init", "--currency", "USD", "--due-days", "5", "--default-deadline-days", "10"],
         db,
         init_config,
     )
     text = init_config.read_text(encoding="utf-8")
     assert 'default_currency = "USD"' in text
     assert "due_soon_days = 5" in text
+    assert "default_deadline_days = 10" in text
 
 
 def test_cli_errors_are_readable(tmp_path):
@@ -181,3 +196,28 @@ def test_cli_errors_are_readable(tmp_path):
     )
     assert result.exit_code == 1
     assert "не найден" in result.output
+
+
+def test_cli_open_slot_rejects_deadline(tmp_path):
+    db = tmp_path / "cli.db"
+    config = tmp_path / "config.toml"
+    invoke(["ych", "new", "YCH", "--slots", "1"], db, config)
+    result = runner.invoke(
+        app,
+        ["--db", str(db), "--config", str(config), "ych", "add-slot", "1", "--days", "3"],
+    )
+    assert result.exit_code == 1
+    assert "свободного слота" in result.output
+
+
+def test_cli_assigning_client_books_open_slot(tmp_path):
+    db = tmp_path / "cli.db"
+    config = tmp_path / "config.toml"
+    invoke(["client", "add", "--name", "Alice"], db, config)
+    invoke(["ych", "new", "YCH", "--slots", "1"], db, config)
+    invoke(["edit", "1", "--client", "1"], db, config)
+    result = invoke(["show", "1", "--json"], db, config)
+    data = json.loads(result.output)["order"]
+    assert data["status"] == "reserved"
+    assert data["deadline_days"] == 14
+    assert data["deadline_date"] is not None

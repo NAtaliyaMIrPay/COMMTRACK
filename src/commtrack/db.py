@@ -8,7 +8,7 @@ from pathlib import Path
 
 from commtrack.config import backups_dir, data_dir, default_db_path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS clients (
@@ -93,6 +93,29 @@ CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id);
 CREATE INDEX IF NOT EXISTS idx_payments_paid_at ON payments(paid_at);
 """
 
+MIGRATION_V2: tuple[str, ...] = (
+    "ALTER TABLE orders ADD COLUMN deadline_days INTEGER",
+    """
+    UPDATE orders
+       SET deadline_date = (
+               SELECT p.deadline_date FROM ych_projects p WHERE p.id = orders.ych_project_id
+           ),
+           deadline_time = (
+               SELECT p.deadline_time FROM ych_projects p WHERE p.id = orders.ych_project_id
+           )
+     WHERE kind = 'ych'
+       AND status != 'open'
+       AND deadline_date IS NULL
+       AND ych_project_id IS NOT NULL
+       AND EXISTS (
+               SELECT 1 FROM ych_projects p
+                WHERE p.id = orders.ych_project_id AND p.deadline_date IS NOT NULL
+           )
+    """,
+    "ALTER TABLE ych_projects DROP COLUMN deadline_date",
+    "ALTER TABLE ych_projects DROP COLUMN deadline_time",
+)
+
 
 def now_iso() -> str:
     return datetime.now().isoformat(timespec="seconds")
@@ -108,6 +131,7 @@ class Database:
 
     def initialize(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        had_existing_data = self.path.exists() and self.path.stat().st_size > 0
         if self.path.parent == data_dir():
             try:
                 self.path.parent.chmod(0o700)
@@ -121,7 +145,24 @@ class Database:
                 )
             if version < 1:
                 conn.executescript(SCHEMA_V1)
-                conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+                version = 1
+            if version < 2:
+                if had_existing_data:
+                    backup_dir = self.path.parent / "backups"
+                    backup_dir.mkdir(parents=True, exist_ok=True)
+                    backup_path = (
+                        backup_dir / f"{self.path.stem}-pre-v2-{datetime.now():%Y%m%d-%H%M%S}.db"
+                    )
+                    with sqlite3.connect(backup_path) as backup:
+                        conn.backup(backup)
+                    try:
+                        backup_path.chmod(0o600)
+                    except OSError:
+                        pass
+                for statement in MIGRATION_V2:
+                    conn.execute(statement)
+                version = 2
+            conn.execute(f"PRAGMA user_version = {version}")
         try:
             self.path.chmod(0o600)
         except OSError:

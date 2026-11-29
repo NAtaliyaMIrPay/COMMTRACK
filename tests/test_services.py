@@ -91,12 +91,39 @@ def test_order_filters(service, client):
     assert any(order.id == no_deadline.id for order in service.list_orders(include_archived=True))
 
 
+def test_relative_deadline_from_creation(service, client):
+    order = service.add_commission("Relative", client_id=client.id, deadline_days=7)
+    created_date = date.fromisoformat(order.created_at[:10])
+    assert order.deadline_days == 7
+    assert order.deadline_date == (created_date + timedelta(days=7)).isoformat()
+
+    updated = service.update_order(order.id, deadline_days=3)
+    assert updated.deadline_days == 3
+    assert updated.deadline_date == (created_date + timedelta(days=3)).isoformat()
+
+    absolute = service.update_order(
+        order.id,
+        deadline_days=None,
+        deadline_date="2027-01-01",
+        deadline_time="18:00",
+    )
+    assert absolute.deadline_days is None
+    assert absolute.deadline_date == "2027-01-01"
+    assert absolute.deadline_time == "18:00"
+
+    cleared = service.update_order(
+        order.id, deadline_days=None, deadline_date=None, deadline_time=None
+    )
+    assert cleared.deadline_days is None
+    assert cleared.deadline_date is None
+    assert cleared.deadline_time is None
+
+
 def test_ych_project_and_slots(service, client):
     project = service.add_ych_project(
         "YCH Autumn",
         base_price_minor=300000,
         slots_total=2,
-        deadline_date=(date.today() + timedelta(days=10)).isoformat(),
         auto_create_slots=True,
     )
     assert project.slots_created == 2
@@ -105,14 +132,39 @@ def test_ych_project_and_slots(service, client):
 
     slots = service.list_ych_slots(project.id)
     assert len(slots) == 2
-    assert slots[0].effective_deadline_date == project.deadline_date
-    assert slots[0].deadline_from_project is True
+    assert all(slot.deadline_date is None for slot in slots)
+    assert all(slot.deadline_days is None for slot in slots)
+
+    with pytest.raises(ValidationError):
+        service.add_ych_slot(project.id, slot_number=3, deadline_days=3)
+
+    booked = service.update_order(slots[0].id, client_id=client.id, status="reserved")
+    created_date = date.fromisoformat(booked.created_at[:10])
+    assert booked.deadline_days == service.config.default_deadline_days
+    assert (
+        booked.deadline_date
+        == (created_date + timedelta(days=service.config.default_deadline_days)).isoformat()
+    )
 
     slot = service.add_ych_slot(project.id, client_id=client.id, price_minor=350000)
     assert slot.slot_number == 3
     assert slot.status == "reserved"
     assert slot.client_name == "Alice"
+    assert slot.deadline_days == service.config.default_deadline_days
     assert service.get_ych_project(project.id).slots_total == 3
+
+    explicit = service.add_ych_slot(
+        project.id, client_id=client.id, price_minor=350000, deadline_days=3
+    )
+    assert explicit.deadline_days == 3
+    assert (
+        explicit.deadline_date
+        == (date.fromisoformat(explicit.created_at[:10]) + timedelta(days=3)).isoformat()
+    )
+
+    no_deadline = service.add_ych_slot(project.id, client_id=client.id, deadline_explicit=True)
+    assert no_deadline.deadline_days is None
+    assert no_deadline.deadline_date is None
 
     service.add_payment(slot.id, 100000)
     project = service.get_ych_project(project.id)
@@ -124,12 +176,23 @@ def test_ych_project_and_slots(service, client):
     with pytest.raises(ValidationError):
         service.add_ych_slot(project.id, client_id=None, status="reserved")
 
-    service.update_order(slot.id, deadline_date=(date.today() + timedelta(days=3)).isoformat())
-    slot = service.get_order(slot.id)
-    assert slot.deadline_from_project is False
+    absolute = service.update_order(
+        slot.id,
+        deadline_days=None,
+        deadline_date=(date.today() + timedelta(days=3)).isoformat(),
+        deadline_time="18:00",
+    )
+    assert absolute.deadline_days is None
+    assert absolute.deadline_time == "18:00"
 
     with pytest.raises(ValidationError):
         service.update_order(slot.id, currency="USD")
+
+    reopened = service.update_order(slot.id, status="open")
+    assert reopened.deadline_date is None
+    assert reopened.deadline_days is None
+    with pytest.raises(ValidationError):
+        service.update_order(reopened.id, deadline_days=3)
 
     service.archive_ych_project(project.id)
     assert all(item.id != project.id for item in service.list_ych_projects())
@@ -160,12 +223,16 @@ def test_dashboard(service, client):
     )
     no_deadline = service.add_commission("No deadline", client_id=client.id, price_minor=400000)
     service.add_payment(today_order.id, 50000)
+    project = service.add_ych_project("Open YCH", slots_total=1, auto_create_slots=True)
 
     dashboard = service.dashboard()
     assert [order.id for order in dashboard.overdue] == [overdue.id]
     assert [order.id for order in dashboard.today] == [today_order.id]
     assert [order.id for order in dashboard.soon] == [soon.id]
     assert no_deadline.id in [order.id for order in dashboard.no_deadline]
+    assert project.slots_open == 1
+    assert dashboard.open_slots == 1
+    assert all(order.status != "open" for order in dashboard.no_deadline)
     assert dashboard.totals[0].expected_minor == 1000000
     assert dashboard.totals[0].received_minor == 50000
     assert dashboard.totals[0].outstanding_minor == 950000

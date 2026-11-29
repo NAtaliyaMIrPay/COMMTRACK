@@ -9,6 +9,7 @@ from pathlib import Path
 APP_NAME = "commtrack"
 DEFAULT_CURRENCY = "RUB"
 DEFAULT_DUE_SOON_DAYS = 3
+DEFAULT_DEADLINE_DAYS = 14
 DEFAULT_THEME = "textual-dark"
 
 _CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
@@ -75,6 +76,7 @@ def normalize_currency(value: str | None, fallback: str = DEFAULT_CURRENCY) -> s
 class Config:
     default_currency: str = DEFAULT_CURRENCY
     due_soon_days: int = DEFAULT_DUE_SOON_DAYS
+    default_deadline_days: int = DEFAULT_DEADLINE_DAYS
     theme: str = DEFAULT_THEME
     notifications: bool = True
 
@@ -100,11 +102,17 @@ class Config:
         except (TypeError, ValueError):
             due_soon_days = DEFAULT_DUE_SOON_DAYS
         due_soon_days = max(0, min(due_soon_days, 365))
+        try:
+            default_deadline_days = int(general.get("default_deadline_days", DEFAULT_DEADLINE_DAYS))
+        except (TypeError, ValueError):
+            default_deadline_days = DEFAULT_DEADLINE_DAYS
+        default_deadline_days = max(0, min(default_deadline_days, 3650))
         theme = str(general.get("theme", DEFAULT_THEME)) or DEFAULT_THEME
         notifications = bool(general.get("notifications", True))
         return cls(
             default_currency=currency,
             due_soon_days=due_soon_days,
+            default_deadline_days=default_deadline_days,
             theme=theme,
             notifications=notifications,
         )
@@ -117,6 +125,7 @@ class Config:
             "[general]\n"
             f'default_currency = "{currency}"\n'
             f"due_soon_days = {max(0, min(int(self.due_soon_days), 365))}\n"
+            f"default_deadline_days = {max(0, min(int(self.default_deadline_days), 3650))}\n"
             f'theme = "{self.theme}"\n'
             f"notifications = {'true' if self.notifications else 'false'}\n"
         )

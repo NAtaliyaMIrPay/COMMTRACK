@@ -44,6 +44,7 @@ from commtrack.notifications import notify_due
 from commtrack.services import CommTrack, NotFoundError
 from commtrack.validation import (
     ValidationError,
+    deadline_days_label,
     format_deadline,
     format_money,
     normalize_currency,
@@ -198,7 +199,6 @@ def _project_table(projects: list[YchProject]) -> Table:
     table.add_column("Проект", overflow="fold")
     table.add_column("Статус", no_wrap=True)
     table.add_column("Слоты", no_wrap=True)
-    table.add_column("Дедлайн", no_wrap=True)
     if wide:
         table.add_column("Ожидается", justify="right", no_wrap=True)
         table.add_column("Получено", justify="right", no_wrap=True)
@@ -209,7 +209,6 @@ def _project_table(projects: list[YchProject]) -> Table:
             escape(project.title),
             project.status_label,
             f"{project.slots_created}/{project.slots_total}",
-            format_deadline(project.deadline_date, project.deadline_time),
         ]
         if wide:
             cells.extend(
@@ -293,12 +292,17 @@ def _show_order(service: CommTrack, order: Order, as_json: bool = False) -> None
             "YCH-проект",
             f"#{project.id} {escape(project.title)} · слот {order.slot_number}",
         )
-    info.add_row(
-        "Дедлайн",
-        format_deadline(order.effective_deadline_date, order.effective_deadline_time),
-    )
-    if order.deadline_from_project:
-        info.add_row("", "[dim]Дедлайн взят из проекта[/dim]")
+    if order.deadline_date:
+        info.add_row(
+            "Дедлайн",
+            format_deadline(order.deadline_date, order.deadline_time),
+        )
+    elif order.kind == "ych" and order.status == "open":
+        info.add_row("Дедлайн", "[dim]появится после бронирования[/dim]")
+    else:
+        info.add_row("Дедлайн", "—")
+    if order.deadline_days is not None:
+        info.add_row("Срок", f"{deadline_days_label(order.deadline_days)} от создания")
     info.add_row("Цена", format_money(order.price_minor, order.currency))
     info.add_row("Оплачено", format_money(order.paid_minor, order.currency))
     info.add_row("Остаток", format_money(order.balance_minor, order.currency))
@@ -364,7 +368,6 @@ def _show_project(service: CommTrack, project: YchProject, as_json: bool = False
     info.add_row("Базовая цена", format_money(project.base_price_minor, project.currency))
     info.add_row("Слоты", f"{project.slots_created} создано / {project.slots_total} заявлено")
     info.add_row("Свободные", str(project.slots_open))
-    info.add_row("Дедлайн", format_deadline(project.deadline_date, project.deadline_time))
     info.add_row("Ожидается", format_money(project.expected_minor, project.currency))
     info.add_row("Получено", format_money(project.paid_minor, project.currency))
     info.add_row("Остаток", format_money(project.outstanding_minor, project.currency))
@@ -502,6 +505,11 @@ def init(
         None, "--currency", help="Валюта по умолчанию, например RUB."
     ),
     due_days: int | None = typer.Option(None, "--due-days", help="Горизонт ближайших дедлайнов."),
+    default_deadline_days: int | None = typer.Option(
+        None,
+        "--default-deadline-days",
+        help="Срок по умолчанию для новых заказов и бронируемых слотов.",
+    ),
     theme: str | None = typer.Option(None, "--theme", help="Тема Textual."),
     notifications: bool = typer.Option(True, "--notifications/--no-notifications"),
 ) -> None:
@@ -511,6 +519,8 @@ def init(
         app_ctx.config.default_currency = normalize_currency(currency)
     if due_days is not None:
         app_ctx.config.due_soon_days = max(0, due_days)
+    if default_deadline_days is not None:
+        app_ctx.config.default_deadline_days = max(0, min(default_deadline_days, 3650))
     if theme:
         app_ctx.config.theme = theme
     app_ctx.config.notifications = notifications
@@ -546,7 +556,10 @@ def add_commission(
     client: str | None = typer.Option(None, "--client", "-c", help="ID или имя заказчика."),
     price: str = typer.Option("0", "--price", "-p", help="Цена, например 5000 или 5000,50."),
     currency: str | None = typer.Option(None, "--currency", help="Валюта заказа."),
-    due: str | None = typer.Option(None, "--due", "-d", help="Дедлайн: 2026-12-05, today, +7d."),
+    due: str | None = typer.Option(
+        None, "--due", "-d", help="Точный дедлайн: 2026-12-05 или 2026-12-05 18:00."
+    ),
+    days: int | None = typer.Option(None, "--days", help="Срок в днях от даты создания заказа."),
     status: str = typer.Option("inquiry", "--status", "-s", help="Статус заказа."),
     description: str = typer.Option("", "--description", help="Описание."),
     notes: str = typer.Option("", "--notes", help="Заметки."),
@@ -556,7 +569,15 @@ def add_commission(
     """Добавить коммишку."""
     service = _service(ctx)
     currency_code = _currency(service, currency)
-    deadline_date, deadline_time = parse_deadline(due)
+    if days is not None and due is not None:
+        raise ValidationError("Выберите срок в днях или точную дату, но не оба варианта.")
+    if days is not None:
+        deadline_days = days
+        deadline_date = None
+        deadline_time = None
+    else:
+        deadline_days = None
+        deadline_date, deadline_time = parse_deadline(due)
     params = parse_params("\n".join(param or []))
     order = service.add_commission(
         title,
@@ -565,6 +586,7 @@ def add_commission(
         currency=currency_code,
         deadline_date=deadline_date,
         deadline_time=deadline_time,
+        deadline_days=deadline_days,
         status=status,
         description=description,
         params=params,
@@ -583,7 +605,6 @@ def ych_new(
     price: str = typer.Option("0", "--price", "-p", help="Базовая цена слота."),
     currency: str | None = typer.Option(None, "--currency", help="Валюта проекта."),
     slots: int = typer.Option(0, "--slots", "-n", help="Количество слотов."),
-    due: str | None = typer.Option(None, "--due", "-d", help="Дедлайн проекта."),
     description: str = typer.Option("", "--description", help="Описание."),
     auto_slots: bool = typer.Option(
         True, "--auto-slots/--no-auto-slots", help="Создать слоты сразу."
@@ -592,14 +613,11 @@ def ych_new(
     """Создать YCH-проект."""
     service = _service(ctx)
     currency_code = _currency(service, currency)
-    deadline_date, deadline_time = parse_deadline(due)
     project = service.add_ych_project(
         title,
         base_price_minor=_money_input(price, currency_code),
         currency=currency_code,
         slots_total=slots,
-        deadline_date=deadline_date,
-        deadline_time=deadline_time,
         description=description,
         auto_create_slots=auto_slots and slots > 0,
     )
@@ -649,7 +667,10 @@ def ych_add_slot(
     client: str | None = typer.Option(None, "--client", "-c", help="ID или имя заказчика."),
     title: str | None = typer.Option(None, "--title", "-t", help="Название слота."),
     price: str | None = typer.Option(None, "--price", "-p", help="Цена слота."),
-    due: str | None = typer.Option(None, "--due", "-d", help="Дедлайн слота."),
+    due: str | None = typer.Option(
+        None, "--due", "-d", help="Точный дедлайн слота: 2026-12-05 или 2026-12-05 18:00."
+    ),
+    days: int | None = typer.Option(None, "--days", help="Срок в днях от даты создания слота."),
     status: str | None = typer.Option(None, "--status", "-s", help="Статус слота."),
     description: str = typer.Option("", "--description", help="Описание."),
     notes: str = typer.Option("", "--notes", help="Заметки."),
@@ -659,7 +680,15 @@ def ych_add_slot(
     service = _service(ctx)
     project = service.get_ych_project(project_id)
     price_minor = _money_input(price, project.currency) if price is not None else None
-    deadline_date, deadline_time = parse_deadline(due)
+    if days is not None and due is not None:
+        raise ValidationError("Выберите срок в днях или точную дату, но не оба варианта.")
+    if days is not None:
+        deadline_days = days
+        deadline_date = None
+        deadline_time = None
+    else:
+        deadline_days = None
+        deadline_date, deadline_time = parse_deadline(due)
     order = service.add_ych_slot(
         project_id,
         slot_number=slot,
@@ -668,6 +697,7 @@ def ych_add_slot(
         price_minor=price_minor,
         deadline_date=deadline_date,
         deadline_time=deadline_time,
+        deadline_days=deadline_days,
         status=status,
         description=description,
         params=parse_params("\n".join(param or [])),
@@ -761,7 +791,8 @@ def edit(
     client: str | None = typer.Option(None, "--client", "-c"),
     price: str | None = typer.Option(None, "--price", "-p"),
     currency: str | None = typer.Option(None, "--currency"),
-    due: str | None = typer.Option(None, "--due", "-d", help="Новый дедлайн или '-' для очистки."),
+    due: str | None = typer.Option(None, "--due", "-d", help="Точный дедлайн или '-' для очистки."),
+    days: int | None = typer.Option(None, "--days", help="Срок в днях от даты создания заказа."),
     status: str | None = typer.Option(None, "--status", "-s"),
     description: str | None = typer.Option(None, "--description"),
     notes: str | None = typer.Option(None, "--notes"),
@@ -781,7 +812,12 @@ def edit(
         updates["price_minor"] = _money_input(price, currency or order.currency)
     if currency is not None:
         updates["currency"] = normalize_currency(currency)
-    if due is not None:
+    if due is not None and days is not None:
+        raise ValidationError("Выберите срок в днях или точную дату, но не оба варианта.")
+    if days is not None:
+        updates["deadline_days"] = days
+    elif due is not None:
+        updates["deadline_days"] = None
         updates["deadline_date"], updates["deadline_time"] = parse_deadline(due)
     if status is not None:
         updates["status"] = status
@@ -820,16 +856,32 @@ def status(
 def due(
     ctx: typer.Context,
     order_id: int = typer.Argument(..., help="ID заказа."),
-    date_value: str = typer.Argument(..., help="Дата/время или '-' для очистки."),
+    date_value: str | None = typer.Argument(None, help="Точная дата/время или '-' для очистки."),
+    days: int | None = typer.Option(None, "--days", help="Срок в днях от даты создания заказа."),
 ) -> None:
     """Установить дедлайн заказа."""
     service = _service(ctx)
-    deadline_date, deadline_time = parse_deadline(date_value)
-    order = service.set_deadline(order_id, deadline_date, deadline_time)
-    console.print(
-        f"[green]Дедлайн заказа #{order.id}: "
-        f"{format_deadline(order.effective_deadline_date, order.effective_deadline_time)}.[/green]"
+    if days is not None and date_value is not None:
+        raise ValidationError("Выберите срок в днях или точную дату, но не оба варианта.")
+    if days is not None:
+        order = service.update_order(order_id, deadline_days=days)
+    elif date_value is not None:
+        deadline_date, deadline_time = parse_deadline(date_value)
+        order = service.update_order(
+            order_id,
+            deadline_days=None,
+            deadline_date=deadline_date,
+            deadline_time=deadline_time,
+        )
+    else:
+        raise ValidationError("Укажите дату или срок в днях.")
+    deadline_text = format_deadline(order.deadline_date, order.deadline_time)
+    suffix = (
+        f" · {deadline_days_label(order.deadline_days)} от создания"
+        if order.deadline_days is not None
+        else ""
     )
+    console.print(f"[green]Дедлайн заказа #{order.id}: {deadline_text}{suffix}.[/green]")
 
 
 @app.command()

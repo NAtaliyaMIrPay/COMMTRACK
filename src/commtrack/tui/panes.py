@@ -29,7 +29,7 @@ from commtrack.tui.helpers import (
     status_options,
 )
 from commtrack.tui.widgets import ClickableDataTable, TableRowClicked
-from commtrack.validation import current_month, format_deadline, format_money, parse_month
+from commtrack.validation import current_month, format_money, parse_month
 
 
 class Pane(Widget):
@@ -316,7 +316,6 @@ class YchPane(Pane):
         project_table.add_column("Проект")
         project_table.add_column("Статус", width=12)
         project_table.add_column("Слоты", width=6)
-        project_table.add_column("Дедлайн", width=18)
         project_table.add_column("Остаток", width=10)
         slot_table = self.query_one("#slot-table", DataTable)
         slot_table.add_column("ID", width=4)
@@ -341,7 +340,6 @@ class YchPane(Pane):
                 project.title,
                 project.status_label,
                 f"{project.slots_created}/{project.slots_total}",
-                format_deadline(project.deadline_date, project.deadline_time),
                 format_money(project.outstanding_minor, project.currency),
                 key=str(project.id),
             )

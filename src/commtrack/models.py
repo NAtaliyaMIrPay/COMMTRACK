@@ -147,6 +147,7 @@ class Order:
     slot_number: int | None = None
     deadline_date: str | None = None
     deadline_time: str | None = None
+    deadline_days: int | None = None
     start_date: str | None = None
     description: str = ""
     params: dict[str, str] = field(default_factory=dict)
@@ -158,21 +159,11 @@ class Order:
     delivered_at: str | None = None
     client_name: str | None = None
     project_title: str | None = None
-    project_deadline_date: str | None = None
-    project_deadline_time: str | None = None
     paid_minor: int = 0
 
     @property
-    def effective_deadline_date(self) -> str | None:
-        return self.deadline_date or self.project_deadline_date
-
-    @property
-    def effective_deadline_time(self) -> str | None:
-        return self.deadline_time or self.project_deadline_time
-
-    @property
-    def deadline_from_project(self) -> bool:
-        return self.deadline_date is None and self.project_deadline_date is not None
+    def deadline_is_relative(self) -> bool:
+        return self.deadline_days is not None
 
     @property
     def is_terminal(self) -> bool:
@@ -243,8 +234,6 @@ class YchProject:
     base_price_minor: int = 0
     description: str = ""
     slots_total: int = 0
-    deadline_date: str | None = None
-    deadline_time: str | None = None
     status: str = "open"
     created_at: str = ""
     updated_at: str = ""
@@ -320,8 +309,9 @@ def order_to_dict(order: Order, payments: list[Payment] | None = None) -> dict[s
         "project_title": order.project_title,
         "slot_number": order.slot_number,
         "status": order.status,
-        "deadline_date": order.effective_deadline_date,
-        "deadline_time": order.effective_deadline_time,
+        "deadline_date": order.deadline_date,
+        "deadline_time": order.deadline_time,
+        "deadline_days": order.deadline_days,
         "start_date": order.start_date,
         "price_minor": order.price_minor,
         "currency": order.currency,
@@ -381,8 +371,6 @@ def project_to_dict(project: YchProject) -> dict[str, Any]:
         "base_price_minor": project.base_price_minor,
         "currency": project.currency,
         "slots_total": project.slots_total,
-        "deadline_date": project.deadline_date,
-        "deadline_time": project.deadline_time,
         "status": project.status,
         "created_at": project.created_at,
         "updated_at": project.updated_at,

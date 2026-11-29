@@ -245,6 +245,48 @@ class CommTrackApp(App):
         height: 5;
     }
 
+    .deadline-editor {
+        height: auto;
+    }
+
+    #slot-deadline-wrap {
+        height: auto;
+    }
+
+    .deadline-row {
+        height: auto;
+        padding-top: 1;
+    }
+
+    #deadline-mode {
+        width: 100%;
+    }
+
+    #deadline-preset {
+        width: 18;
+        margin-right: 1;
+    }
+
+    #deadline-days {
+        width: 8;
+        margin-right: 1;
+    }
+
+    #deadline-relative-time,
+    #deadline-absolute-time {
+        width: 10;
+    }
+
+    #deadline-date {
+        width: 14;
+        margin-right: 1;
+    }
+
+    .deadline-preview {
+        color: $text-muted;
+        padding-top: 1;
+    }
+
     .form-scroll {
         height: 1fr;
     }

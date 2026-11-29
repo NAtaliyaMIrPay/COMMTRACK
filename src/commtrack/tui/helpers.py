@@ -45,17 +45,8 @@ def project_status_options() -> list[tuple[str, str]]:
     return [(PROJECT_STATUS_LABELS[status], status) for status in PROJECT_STATUSES]
 
 
-def deadline_value(order: Order) -> str:
-    if not order.deadline_date:
-        return ""
-    text = order.deadline_date
-    if order.deadline_time:
-        text += f" {order.deadline_time}"
-    return text
-
-
 def deadline_display(order: Order) -> str:
-    return format_deadline(order.effective_deadline_date, order.effective_deadline_time)
+    return format_deadline(order.deadline_date, order.deadline_time)
 
 
 def money_text(minor: int, currency: str) -> str:

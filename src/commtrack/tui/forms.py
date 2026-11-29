@@ -12,9 +12,9 @@ from textual.widgets import Button, Checkbox, Input, Label, Select, Static, Text
 
 from commtrack.models import Contact, Order, Payment, YchProject
 from commtrack.services import CommTrack
+from commtrack.tui.deadline import DeadlineEditor, DeadlineValue, deadline_kwargs
 from commtrack.tui.helpers import (
     client_options,
-    deadline_value,
     method_options,
     platform_options,
     project_status_options,
@@ -25,7 +25,6 @@ from commtrack.validation import (
     format_money_plain,
     normalize_currency,
     params_to_text,
-    parse_deadline,
     parse_money,
     parse_params,
     parse_payment_date,
@@ -131,10 +130,14 @@ class CommissionFormScreen(FormScreen):
             yield Label("Валюта")
             yield Input(currency, id="currency", placeholder="RUB")
             yield Label("Дедлайн")
-            yield Input(
-                deadline_value(order) if order else "",
-                id="deadline",
-                placeholder="2026-12-05 или 2026-12-05 18:00",
+            yield DeadlineEditor(
+                created_at=order.created_at if order else None,
+                deadline_days=order.deadline_days if order else None,
+                deadline_date=order.deadline_date if order else None,
+                deadline_time=order.deadline_time if order else None,
+                default_days=service.config.default_deadline_days,
+                default_mode="none" if order else "relative",
+                id="deadline-editor",
             )
             yield Label("Статус")
             yield Select(status_options("commission"), id="status", value=status, allow_blank=False)
@@ -157,8 +160,7 @@ class CommissionFormScreen(FormScreen):
             self.query_one("#currency", Input).value.strip() or self.service.config.default_currency
         )
         price_minor = parse_money(self.query_one("#price", Input).value or "0", currency)
-        deadline = self.query_one("#deadline", Input).value.strip()
-        deadline_date, deadline_time = parse_deadline(deadline or None)
+        deadline = deadline_kwargs(self.query_one("#deadline-editor", DeadlineEditor).get_value())
         client_id = select_int(self.query_one("#client", Select).value)
         status = select_str(self.query_one("#status", Select).value, "inquiry")
         description = self.query_one("#description", TextArea).text.strip()
@@ -171,12 +173,11 @@ class CommissionFormScreen(FormScreen):
                 client_id=client_id,
                 price_minor=price_minor,
                 currency=currency,
-                deadline_date=deadline_date,
-                deadline_time=deadline_time,
                 status=status,
                 description=description,
                 params=params,
                 notes=notes,
+                **deadline,
             )
         else:
             self.service.add_commission(
@@ -184,12 +185,11 @@ class CommissionFormScreen(FormScreen):
                 client_id=client_id,
                 price_minor=price_minor,
                 currency=currency,
-                deadline_date=deadline_date,
-                deadline_time=deadline_time,
                 status=status,
                 description=description,
                 params=params,
                 notes=notes,
+                **deadline,
             )
         self.dismiss(True)
 
@@ -217,13 +217,6 @@ class YchProjectFormScreen(FormScreen):
             yield Input(currency, id="currency", placeholder="RUB")
             yield Label("Слотов")
             yield Input(str(project.slots_total) if project else "0", id="slots", type="integer")
-            yield Label("Дедлайн")
-            project_deadline = ""
-            if project and project.deadline_date:
-                project_deadline = project.deadline_date
-                if project.deadline_time:
-                    project_deadline += f" {project.deadline_time}"
-            yield Input(project_deadline, id="deadline", placeholder="2026-12-20")
             yield Label("Статус")
             yield Select(
                 project_status_options(),
@@ -252,8 +245,6 @@ class YchProjectFormScreen(FormScreen):
             raise ValidationError("Количество слотов должно быть числом.") from exc
         if slots_total < 0:
             raise ValidationError("Количество слотов не может быть отрицательным.")
-        deadline = self.query_one("#deadline", Input).value.strip()
-        deadline_date, deadline_time = parse_deadline(deadline or None)
         status = select_str(self.query_one("#status", Select).value, "open")
         description = self.query_one("#description", TextArea).text.strip()
         if self.project:
@@ -263,8 +254,6 @@ class YchProjectFormScreen(FormScreen):
                 base_price_minor=price_minor,
                 currency=currency,
                 slots_total=slots_total,
-                deadline_date=deadline_date,
-                deadline_time=deadline_time,
                 description=description,
                 status=status,
             )
@@ -275,8 +264,6 @@ class YchProjectFormScreen(FormScreen):
                 base_price_minor=price_minor,
                 currency=currency,
                 slots_total=slots_total,
-                deadline_date=deadline_date,
-                deadline_time=deadline_time,
                 description=description,
                 status=status,
                 auto_create_slots=auto_slots and slots_total > 0,
@@ -326,11 +313,21 @@ class YchSlotFormScreen(FormScreen):
             yield Label("Валюта")
             yield Input(project.currency, id="currency", disabled=True)
             yield Label("Дедлайн")
-            yield Input(
-                deadline_value(order) if order else "",
-                id="deadline",
-                placeholder="Пусто — дедлайн проекта",
-            )
+            with Vertical(id="slot-deadline-wrap"):
+                yield DeadlineEditor(
+                    created_at=order.created_at if order else None,
+                    deadline_days=order.deadline_days if order else None,
+                    deadline_date=order.deadline_date if order else None,
+                    deadline_time=order.deadline_time if order else None,
+                    default_days=service.config.default_deadline_days,
+                    default_mode="none" if order else "relative",
+                    id="slot-deadline-editor",
+                )
+                yield Static(
+                    "Дедлайн появится после бронирования.",
+                    id="slot-deadline-hint",
+                    classes="hint",
+                )
             yield Label("Статус")
             yield Select(status_options("ych"), id="status", value=status, allow_blank=False)
             yield Label("Описание")
@@ -340,15 +337,41 @@ class YchSlotFormScreen(FormScreen):
             yield Label("Заметки")
             yield TextArea(order.notes if order else "", id="notes")
 
-    def on_select_changed(self, event: Select.Changed) -> None:
-        if not self.is_mounted or event.select.id != "client":
+    def on_mount(self) -> None:
+        super().on_mount()
+        self._last_status: str | None = None
+        self._sync_deadline_visibility()
+
+    def _sync_deadline_visibility(self) -> None:
+        if not self.is_mounted:
             return
-        status = self.query_one("#status", Select)
-        client_id = select_int(event.value)
-        if client_id and status.value == "open":
-            status.value = "reserved"
-        elif not client_id and status.value == "reserved":
-            status.value = "open"
+        status = select_str(self.query_one("#status", Select).value, "open")
+        editor = self.query_one("#slot-deadline-editor", DeadlineEditor)
+        hint = self.query_one("#slot-deadline-hint", Static)
+        if status == "open":
+            editor.set_visible(False, reset=True)
+            hint.display = True
+        else:
+            editor.set_visible(
+                True,
+                activate_relative=getattr(self, "_last_status", None) == "open",
+            )
+            hint.display = False
+        self._last_status = status
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if not self.is_mounted:
+            return
+        if event.select.id == "client":
+            status = self.query_one("#status", Select)
+            client_id = select_int(event.value)
+            if client_id and status.value == "open":
+                status.value = "reserved"
+            elif not client_id and status.value == "reserved":
+                status.value = "open"
+            self._sync_deadline_visibility()
+        elif event.select.id == "status":
+            self._sync_deadline_visibility()
 
     def save(self) -> None:
         project = self.service.get_ych_project(
@@ -363,30 +386,32 @@ class YchSlotFormScreen(FormScreen):
                 raise ValidationError("Номер слота должен быть числом.") from exc
         title = self.query_one("#title", Input).value.strip()
         price_minor = parse_money(self.query_one("#price", Input).value or "0", project.currency)
-        deadline = self.query_one("#deadline", Input).value.strip()
-        deadline_date, deadline_time = parse_deadline(deadline or None)
         client_id = select_int(self.query_one("#client", Select).value)
         status = select_str(
             self.query_one("#status", Select).value,
             "reserved" if client_id else "open",
         )
+        deadline_value_obj = DeadlineValue(mode="none")
+        if status != "open":
+            deadline_value_obj = self.query_one("#slot-deadline-editor", DeadlineEditor).get_value()
+        deadline = deadline_kwargs(deadline_value_obj)
         description = self.query_one("#description", TextArea).text.strip()
         params = parse_params(self.query_one("#params", TextArea).text)
         notes = self.query_one("#notes", TextArea).text.strip()
         if self.order:
-            self.service.update_order(
-                self.order.id,
-                title=title or self.order.title,
-                slot_number=slot_number,
-                client_id=client_id,
-                price_minor=price_minor,
-                deadline_date=deadline_date,
-                deadline_time=deadline_time,
-                status=status,
-                description=description,
-                params=params,
-                notes=notes,
-            )
+            updates: dict[str, object] = {
+                "title": title or self.order.title,
+                "slot_number": slot_number,
+                "client_id": client_id,
+                "price_minor": price_minor,
+                "status": status,
+                "description": description,
+                "params": params,
+                "notes": notes,
+            }
+            if status != "open":
+                updates.update(deadline)
+            self.service.update_order(self.order.id, **updates)
         else:
             self.service.add_ych_slot(
                 project.id,
@@ -394,12 +419,12 @@ class YchSlotFormScreen(FormScreen):
                 client_id=client_id,
                 title=title or None,
                 price_minor=price_minor,
-                deadline_date=deadline_date,
-                deadline_time=deadline_time,
                 status=status,
                 description=description,
                 params=params,
                 notes=notes,
+                deadline_explicit=deadline_value_obj.mode == "none",
+                **deadline,
             )
         self.dismiss(True)
 
@@ -571,21 +596,27 @@ class DeadlineFormScreen(FormScreen):
 
     def compose_fields(self) -> ComposeResult:
         with Grid(classes="form-grid"):
-            yield Label("Дата и время")
-            yield Input(
-                deadline_value(self.order),
-                id="deadline",
-                placeholder="2026-12-05 18:00, пусто — очистить",
+            yield Label("Дедлайн")
+            yield DeadlineEditor(
+                created_at=self.order.created_at,
+                deadline_days=self.order.deadline_days,
+                deadline_date=self.order.deadline_date,
+                deadline_time=self.order.deadline_time,
+                default_days=self.service.config.default_deadline_days,
+                default_mode="none",
+                id="deadline-editor",
             )
-        yield Static(
-            "Если оставить пусто, будет использован дедлайн YCH-проекта.",
-            classes="hint",
-        )
+        if self.order.status == "open":
+            yield Static(
+                "Сначала забронируйте слот — у свободного слота дедлайна нет.",
+                classes="hint",
+            )
 
     def save(self) -> None:
-        value = self.query_one("#deadline", Input).value.strip()
-        deadline_date, deadline_time = parse_deadline(value or None)
-        self.service.set_deadline(self.order.id, deadline_date, deadline_time)
+        if self.order.status == "open":
+            raise ValidationError("Сначала забронируйте слот.")
+        value = self.query_one("#deadline-editor", DeadlineEditor).get_value()
+        self.service.update_order(self.order.id, **deadline_kwargs(value))
         self.dismiss(True)
 
 
@@ -663,6 +694,12 @@ class SettingsFormScreen(FormScreen):
             yield Input(config.default_currency, id="currency")
             yield Label("Дней до дедлайна")
             yield Input(str(config.due_soon_days), id="due_days", type="integer")
+            yield Label("Срок по умолчанию")
+            yield Input(
+                str(config.default_deadline_days),
+                id="default_deadline_days",
+                type="integer",
+            )
             yield Label("Тема")
             yield Select(
                 [(theme, theme) for theme in themes],
@@ -684,6 +721,12 @@ class SettingsFormScreen(FormScreen):
         except ValueError as exc:
             raise ValidationError("Горизонт дней должен быть числом.") from exc
         config.due_soon_days = max(0, due_days)
+        default_days_text = self.query_one("#default_deadline_days", Input).value.strip() or "14"
+        try:
+            default_days = int(default_days_text)
+        except ValueError as exc:
+            raise ValidationError("Срок по умолчанию должен быть числом дней.") from exc
+        config.default_deadline_days = max(0, min(default_days, 3650))
         config.theme = select_str(self.query_one("#theme", Select).value, "textual-dark")
         config.notifications = self.query_one("#notifications", Checkbox).value
         config.save(getattr(self.app, "config_path", None))
@@ -713,7 +756,8 @@ class HelpScreen(ModalScreen[None]):
                 "  Discord с числовым ID открывается в браузере, иначе username копируется.\n\n"
                 "Дедлайны\n"
                 "  Просроченные подсвечены красным, сегодняшние — жёлтым.\n"
-                "  Звёздочка * означает, что дедлайн взят из YCH-проекта.",
+                "  Срок можно выбрать от даты создания или задать точной датой.\n"
+                "  У свободного YCH-слота дедлайн появляется после бронирования.",
                 classes="help-text",
             )
             with Horizontal(classes="form-actions"):

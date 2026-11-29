@@ -40,14 +40,12 @@ def payment_state_label(state: str) -> str:
 
 
 def deadline_info(order: Order, due_soon_days: int = 3) -> tuple[str, str]:
-    if not order.effective_deadline_date:
+    if not order.deadline_date:
         return "—", "dim"
-    text = format_deadline(order.effective_deadline_date, order.effective_deadline_time)
-    if order.deadline_from_project:
-        text += " *"
+    text = format_deadline(order.deadline_date, order.deadline_time)
     if order.is_terminal:
         return text, "dim"
-    parsed = date.fromisoformat(order.effective_deadline_date)
+    parsed = date.fromisoformat(order.deadline_date)
     today = date.today()
     delta = (parsed - today).days
     if delta < 0:
@@ -60,7 +58,7 @@ def deadline_info(order: Order, due_soon_days: int = 3) -> tuple[str, str]:
 
 
 def deadline_text(order: Order) -> str:
-    return format_deadline(order.effective_deadline_date, order.effective_deadline_time)
+    return format_deadline(order.deadline_date, order.deadline_time)
 
 
 def rich_deadline(order: Order, due_soon_days: int = 3) -> Text:

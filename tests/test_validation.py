@@ -6,6 +6,8 @@ import pytest
 
 from commtrack.validation import (
     ValidationError,
+    compute_deadline_from_created,
+    deadline_days_label,
     format_money,
     format_money_plain,
     parse_date,
@@ -14,6 +16,7 @@ from commtrack.validation import (
     parse_month,
     parse_params,
     validate_contact,
+    validate_deadline_days,
 )
 
 
@@ -72,3 +75,19 @@ def test_contacts():
     assert url is None
     with pytest.raises(ValidationError):
         validate_contact("vk", "alice")
+
+
+def test_deadline_interval_helpers():
+    assert validate_deadline_days("14") == 14
+    assert validate_deadline_days(None) is None
+    with pytest.raises(ValidationError):
+        validate_deadline_days(-1)
+    assert deadline_days_label(1) == "1 день"
+    assert deadline_days_label(3) == "3 дня"
+    assert deadline_days_label(14) == "14 дней"
+    assert deadline_days_label(21) == "21 день"
+    assert compute_deadline_from_created("2026-11-29T12:00:00", 7, "18:00") == (
+        "2026-12-06",
+        "18:00",
+    )
+    assert compute_deadline_from_created("2026-11-29", 0) == ("2026-11-29", None)

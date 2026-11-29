@@ -29,6 +29,7 @@ from commtrack.models import (
 )
 from commtrack.validation import (
     ValidationError,
+    compute_deadline_from_created,
     current_month,
     format_money_plain,
     normalize_params,
@@ -36,6 +37,7 @@ from commtrack.validation import (
     parse_month,
     parse_payment_date,
     validate_contact,
+    validate_deadline_days,
     validate_status,
 )
 
@@ -45,8 +47,6 @@ ORDER_SELECT = """
 SELECT o.*,
        c.name AS client_name,
        p.title AS project_title,
-       p.deadline_date AS project_deadline_date,
-       p.deadline_time AS project_deadline_time,
        COALESCE((SELECT SUM(pay.amount_minor) FROM payments pay WHERE pay.order_id = o.id), 0)
            AS paid_minor
 FROM orders o
@@ -136,6 +136,7 @@ def _row_to_order(row: Any) -> Order:
         slot_number=row["slot_number"],
         deadline_date=row["deadline_date"],
         deadline_time=row["deadline_time"],
+        deadline_days=row["deadline_days"],
         start_date=row["start_date"],
         description=str(row["description"] or ""),
         params=_parse_params_json(row["params_json"]),
@@ -147,8 +148,6 @@ def _row_to_order(row: Any) -> Order:
         delivered_at=row["delivered_at"],
         client_name=row["client_name"],
         project_title=row["project_title"],
-        project_deadline_date=row["project_deadline_date"],
-        project_deadline_time=row["project_deadline_time"],
         paid_minor=int(row["paid_minor"] or 0),
     )
 
@@ -174,8 +173,6 @@ def _row_to_project(row: Any) -> YchProject:
         base_price_minor=int(row["base_price_minor"] or 0),
         description=str(row["description"] or ""),
         slots_total=int(row["slots_total"] or 0),
-        deadline_date=row["deadline_date"],
-        deadline_time=row["deadline_time"],
         status=str(row["status"]),
         created_at=str(row["created_at"] or ""),
         updated_at=str(row["updated_at"] or ""),
@@ -441,8 +438,6 @@ class CommTrack:
         base_price_minor: int = 0,
         currency: str | None = None,
         slots_total: int = 0,
-        deadline_date: str | None = None,
-        deadline_time: str | None = None,
         description: str = "",
         status: str = "open",
         auto_create_slots: bool = False,
@@ -457,22 +452,19 @@ class CommTrack:
             raise ValidationError("Количество слотов не может быть отрицательным.")
         if status not in PROJECT_STATUSES:
             raise ValidationError("Недопустимый статус YCH-проекта.")
-        deadline_date, deadline_time = self._validated_deadline(deadline_date, deadline_time)
         now = now_iso()
         with self.db.connection() as conn:
             cursor = conn.execute(
                 "INSERT INTO ych_projects"
                 "(title, description, base_price_minor, currency, slots_total, "
-                " deadline_date, deadline_time, status, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " status, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     title,
                     description.strip(),
                     base_price_minor,
                     currency,
                     slots_total,
-                    deadline_date,
-                    deadline_time,
                     status,
                     now,
                     now,
@@ -500,8 +492,6 @@ class CommTrack:
         base_price_minor: int | None = None,
         currency: str | None = None,
         slots_total: int | None = None,
-        deadline_date: Any = UNSET,
-        deadline_time: Any = UNSET,
         description: str | None = None,
         status: str | None = None,
     ) -> YchProject:
@@ -525,14 +515,6 @@ class CommTrack:
             if slots_total < 0:
                 raise ValidationError("Количество слотов не может быть отрицательным.")
             fields["slots_total"] = slots_total
-        if deadline_date is not UNSET or deadline_time is not UNSET:
-            date_value = current.deadline_date if deadline_date is UNSET else deadline_date
-            time_value = current.deadline_time if deadline_time is UNSET else deadline_time
-            if date_value in (None, ""):
-                time_value = None
-            date_value, time_value = self._validated_deadline(date_value, time_value)
-            fields["deadline_date"] = date_value
-            fields["deadline_time"] = time_value
         if description is not None:
             fields["description"] = description.strip()
         if status is not None:
@@ -599,6 +581,7 @@ class CommTrack:
         currency: str | None = None,
         deadline_date: str | None = None,
         deadline_time: str | None = None,
+        deadline_days: int | None = None,
         status: str = "inquiry",
         description: str = "",
         params: dict[str, str] | None = None,
@@ -612,25 +595,34 @@ class CommTrack:
         if price_minor < 0:
             raise ValidationError("Цена не может быть отрицательной.")
         currency = normalize_currency(currency or self.config.default_currency)
-        deadline_date, deadline_time = self._validated_deadline(deadline_date, deadline_time)
         if client_id is not None:
             self.get_client(client_id)
         now = now_iso()
+        if deadline_days is not None:
+            if deadline_date is not None:
+                raise ValidationError("Выберите срок или точную дату, но не оба варианта.")
+            deadline_days = validate_deadline_days(deadline_days)
+            deadline_date, deadline_time = compute_deadline_from_created(
+                now, deadline_days, deadline_time
+            )
+        else:
+            deadline_date, deadline_time = self._validated_deadline(deadline_date, deadline_time)
         completed_at = now if status in {"done", "delivered"} else None
         delivered_at = now if status == "delivered" else None
         with self.db.connection() as conn:
             cursor = conn.execute(
                 "INSERT INTO orders"
-                "(kind, title, client_id, status, deadline_date, deadline_time, start_date, "
-                " price_minor, currency, description, params_json, notes, created_at, "
-                " updated_at, completed_at, delivered_at) "
-                "VALUES ('commission', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "(kind, title, client_id, status, deadline_date, deadline_time, "
+                " deadline_days, start_date, price_minor, currency, description, "
+                " params_json, notes, created_at, updated_at, completed_at, delivered_at) "
+                "VALUES ('commission', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     title,
                     client_id,
                     status,
                     deadline_date,
                     deadline_time,
+                    deadline_days,
                     start_date,
                     price_minor,
                     currency,
@@ -656,6 +648,8 @@ class CommTrack:
         price_minor: int | None = None,
         deadline_date: str | None = None,
         deadline_time: str | None = None,
+        deadline_days: int | None = None,
+        deadline_explicit: bool = False,
         status: str | None = None,
         description: str = "",
         params: dict[str, str] | None = None,
@@ -665,7 +659,34 @@ class CommTrack:
         project = self.get_ych_project(project_id)
         if client_id is not None:
             self.get_client(client_id)
-        deadline_date, deadline_time = self._validated_deadline(deadline_date, deadline_time)
+        status = status or ("reserved" if client_id else "open")
+        status = validate_status("ych", status)
+        if status != "open" and client_id is None:
+            raise ValidationError("Для несвободного слота нужно указать заказчика.")
+        now = now_iso()
+        if status == "open":
+            if deadline_days is not None or deadline_date is not None or deadline_time is not None:
+                raise ValidationError("У свободного слота не может быть дедлайна.")
+            deadline_days = None
+            deadline_date = None
+            deadline_time = None
+        elif deadline_days is not None:
+            if deadline_date is not None:
+                raise ValidationError("Выберите срок или точную дату, но не оба варианта.")
+            deadline_days = validate_deadline_days(deadline_days)
+            deadline_date, deadline_time = compute_deadline_from_created(
+                now, deadline_days, deadline_time
+            )
+        elif deadline_date is not None or deadline_time is not None:
+            deadline_date, deadline_time = self._validated_deadline(deadline_date, deadline_time)
+            deadline_days = None
+        elif deadline_explicit:
+            deadline_days = None
+            deadline_date = None
+            deadline_time = None
+        else:
+            deadline_days = validate_deadline_days(self.config.default_deadline_days)
+            deadline_date, deadline_time = compute_deadline_from_created(now, deadline_days, None)
         with self.db.connection() as conn:
             if slot_number is None:
                 row = conn.execute(
@@ -675,10 +696,6 @@ class CommTrack:
                 slot_number = int(row[0]) + 1
             if slot_number < 1:
                 raise ValidationError("Номер слота должен быть положительным.")
-            status = status or ("reserved" if client_id else "open")
-            status = validate_status("ych", status)
-            if status != "open" and client_id is None:
-                raise ValidationError("Для несвободного слота нужно указать заказчика.")
             price = project.base_price_minor if price_minor is None else price_minor
             if price < 0:
                 raise ValidationError("Цена не может быть отрицательной.")
@@ -694,10 +711,12 @@ class CommTrack:
                 status=status,
                 deadline_date=deadline_date,
                 deadline_time=deadline_time,
+                deadline_days=deadline_days,
                 description=description,
                 params=params,
                 notes=notes,
                 start_date=start_date,
+                created_at=now,
             )
             if slot_number > project.slots_total:
                 conn.execute(
@@ -720,22 +739,24 @@ class CommTrack:
         status: str = "open",
         deadline_date: str | None = None,
         deadline_time: str | None = None,
+        deadline_days: int | None = None,
         description: str = "",
         params: dict[str, str] | None = None,
         notes: str = "",
         start_date: str | None = None,
+        created_at: str | None = None,
     ) -> int:
-        now = now_iso()
+        now = created_at or now_iso()
         completed_at = now if status in {"done", "delivered"} else None
         delivered_at = now if status == "delivered" else None
         try:
             cursor = conn.execute(
                 "INSERT INTO orders"
                 "(kind, title, client_id, ych_project_id, slot_number, status, "
-                " deadline_date, deadline_time, start_date, price_minor, currency, "
-                " description, params_json, notes, created_at, updated_at, completed_at, "
-                " delivered_at) "
-                "VALUES ('ych', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " deadline_date, deadline_time, deadline_days, start_date, price_minor, "
+                " currency, description, params_json, notes, created_at, updated_at, "
+                " completed_at, delivered_at) "
+                "VALUES ('ych', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     title.strip() or f"{project_title} — слот {slot_number}",
                     client_id,
@@ -744,6 +765,7 @@ class CommTrack:
                     status,
                     deadline_date,
                     deadline_time,
+                    deadline_days,
                     start_date,
                     project_price,
                     project_currency,
@@ -771,6 +793,7 @@ class CommTrack:
         status: str | None = None,
         deadline_date: Any = UNSET,
         deadline_time: Any = UNSET,
+        deadline_days: Any = UNSET,
         start_date: Any = UNSET,
         price_minor: int | None = None,
         currency: str | None = None,
@@ -782,6 +805,9 @@ class CommTrack:
     ) -> Order:
         current = self.get_order(order_id)
         fields: dict[str, Any] = {}
+        new_status = current.status
+        if status is not None:
+            new_status = validate_status(current.kind, status)
         if title is not None:
             title = title.strip()
             if not title:
@@ -791,13 +817,22 @@ class CommTrack:
             if client_id is not None:
                 self.get_client(int(client_id))
             fields["client_id"] = client_id
+        new_client_id = fields.get("client_id", current.client_id)
+        if (
+            current.kind == "ych"
+            and current.status == "open"
+            and status is None
+            and client_id is not UNSET
+            and client_id is not None
+        ):
+            new_status = "reserved"
+            fields["status"] = "reserved"
         if status is not None:
-            status = validate_status(current.kind, status)
-            fields["status"] = status
-            if status in {"done", "delivered"}:
+            fields["status"] = new_status
+            if new_status in {"done", "delivered"}:
                 if not current.completed_at:
                     fields["completed_at"] = now_iso()
-                if status == "delivered":
+                if new_status == "delivered":
                     if not current.delivered_at:
                         fields["delivered_at"] = now_iso()
                 else:
@@ -805,14 +840,61 @@ class CommTrack:
             else:
                 fields["completed_at"] = None
                 fields["delivered_at"] = None
-        if deadline_date is not UNSET or deadline_time is not UNSET:
-            date_value = current.deadline_date if deadline_date is UNSET else deadline_date
-            time_value = current.deadline_time if deadline_time is UNSET else deadline_time
-            if date_value in (None, ""):
-                time_value = None
-            date_value, time_value = self._validated_deadline(date_value, time_value)
-            fields["deadline_date"] = date_value
-            fields["deadline_time"] = time_value
+        deadline_intent = (
+            deadline_days is not UNSET or deadline_date is not UNSET or deadline_time is not UNSET
+        )
+        if new_status == "open":
+            if deadline_intent:
+                raise ValidationError("У свободного слота не может быть дедлайна.")
+            if status is not None:
+                fields["deadline_days"] = None
+                fields["deadline_date"] = None
+                fields["deadline_time"] = None
+        else:
+            if (
+                deadline_days is not UNSET
+                and deadline_days is not None
+                and deadline_date is not UNSET
+                and deadline_date is not None
+            ):
+                raise ValidationError("Выберите срок или точную дату, но не оба варианта.")
+            if deadline_days is not UNSET and deadline_days is not None:
+                days = validate_deadline_days(deadline_days)
+                time_value = current.deadline_time if deadline_time is UNSET else deadline_time
+                date_value, time_value = compute_deadline_from_created(
+                    current.created_at, days, time_value
+                )
+                fields["deadline_days"] = days
+                fields["deadline_date"] = date_value
+                fields["deadline_time"] = time_value
+            elif deadline_days is not UNSET and deadline_days is None:
+                if deadline_date is not UNSET and deadline_date is not None:
+                    time_value = current.deadline_time if deadline_time is UNSET else deadline_time
+                    date_value, time_value = self._validated_deadline(deadline_date, time_value)
+                    fields["deadline_days"] = None
+                    fields["deadline_date"] = date_value
+                    fields["deadline_time"] = time_value
+                else:
+                    fields["deadline_days"] = None
+                    fields["deadline_date"] = None
+                    fields["deadline_time"] = None
+            elif deadline_date is not UNSET or deadline_time is not UNSET:
+                date_value = current.deadline_date if deadline_date is UNSET else deadline_date
+                time_value = current.deadline_time if deadline_time is UNSET else deadline_time
+                if date_value in (None, ""):
+                    time_value = None
+                date_value, time_value = self._validated_deadline(date_value, time_value)
+                fields["deadline_days"] = None
+                fields["deadline_date"] = date_value
+                fields["deadline_time"] = time_value
+            elif current.status == "open" and new_status not in {"open", "cancelled"}:
+                days = validate_deadline_days(self.config.default_deadline_days)
+                date_value, time_value = compute_deadline_from_created(
+                    current.created_at, days, None
+                )
+                fields["deadline_days"] = days
+                fields["deadline_date"] = date_value
+                fields["deadline_time"] = time_value
         if start_date is not UNSET:
             fields["start_date"] = start_date
         if price_minor is not None:
@@ -848,8 +930,6 @@ class CommTrack:
             if slot_number < 1:
                 raise ValidationError("Номер слота должен быть положительным.")
             fields["slot_number"] = slot_number
-        new_status = fields.get("status", current.status)
-        new_client_id = fields.get("client_id", current.client_id)
         if current.kind == "ych" and new_status != "open" and new_client_id is None:
             raise ValidationError("Для несвободного слота нужно указать заказчика.")
         if fields:
@@ -928,7 +1008,7 @@ class CommTrack:
         query = ORDER_SELECT
         conditions: list[str] = []
         params: list[Any] = []
-        effective = "COALESCE(o.deadline_date, p.deadline_date)"
+        effective = "o.deadline_date"
         if not include_archived:
             conditions.append("o.archived = 0")
             conditions.append("(p.id IS NULL OR p.status != 'archived')")
@@ -947,13 +1027,13 @@ class CommTrack:
             params.extend(statuses)
         if overdue:
             conditions.append(f"{effective} IS NOT NULL AND {effective} < ?")
-            conditions.append("o.status NOT IN ('done', 'delivered', 'cancelled')")
+            conditions.append("o.status NOT IN ('open', 'done', 'delivered', 'cancelled')")
             params.append(date.today().isoformat())
         if due_days is not None:
             if due_days < 0:
                 raise ValidationError("Горизонт дней не может быть отрицательным.")
             conditions.append(f"{effective} IS NOT NULL AND {effective} <= ?")
-            conditions.append("o.status NOT IN ('done', 'delivered', 'cancelled')")
+            conditions.append("o.status NOT IN ('open', 'done', 'delivered', 'cancelled')")
             params.append((date.today() + timedelta(days=due_days)).isoformat())
         if search:
             conditions.append(
@@ -966,7 +1046,7 @@ class CommTrack:
         if sort == "deadline":
             query += (
                 f" ORDER BY CASE WHEN {effective} IS NULL THEN 1 ELSE 0 END, "
-                f"{effective} ASC, COALESCE(o.deadline_time, p.deadline_time) ASC, o.id ASC"
+                f"{effective} ASC, o.deadline_time ASC, o.id ASC"
             )
         elif sort == "created":
             query += " ORDER BY o.created_at DESC, o.id DESC"
@@ -1122,7 +1202,9 @@ class CommTrack:
             month=current_month(),
         )
         for order in active:
-            deadline = order.effective_deadline_date
+            if order.status == "open":
+                continue
+            deadline = order.deadline_date
             if not deadline:
                 dashboard.no_deadline.append(order)
                 continue
@@ -1136,8 +1218,8 @@ class CommTrack:
 
         def sort_key(order: Order) -> tuple[str, str, int]:
             return (
-                order.effective_deadline_date or "9999-12-31",
-                order.effective_deadline_time or "99:99",
+                order.deadline_date or "9999-12-31",
+                order.deadline_time or "99:99",
                 order.id,
             )
 
@@ -1192,8 +1274,8 @@ class CommTrack:
             and (
                 start is None
                 or (
-                    order.effective_deadline_date is not None
-                    and start <= date.fromisoformat(order.effective_deadline_date) < end
+                    order.deadline_date is not None
+                    and start <= date.fromisoformat(order.deadline_date) < end
                 )
             )
         ]
@@ -1293,6 +1375,7 @@ class CommTrack:
                     "status",
                     "deadline_date",
                     "deadline_time",
+                    "deadline_days",
                     "price",
                     "currency",
                     "paid",
@@ -1314,8 +1397,9 @@ class CommTrack:
                         order.project_title or "",
                         order.slot_number or "",
                         order.status,
-                        order.effective_deadline_date or "",
-                        order.effective_deadline_time or "",
+                        order.deadline_date or "",
+                        order.deadline_time or "",
+                        order.deadline_days if order.deadline_days is not None else "",
                         format_money_plain(order.price_minor, order.currency),
                         order.currency,
                         format_money_plain(order.paid_minor, order.currency),

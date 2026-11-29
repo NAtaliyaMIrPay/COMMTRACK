@@ -23,7 +23,7 @@ from commtrack.tui.forms import (
 )
 from commtrack.tui.helpers import copy_text, deadline_display, money_text, open_contact
 from commtrack.tui.widgets import ClickableDataTable, TableRowClicked
-from commtrack.validation import format_money
+from commtrack.validation import deadline_days_label, format_money
 
 
 class OrderDetailScreen(ModalScreen[None]):
@@ -69,7 +69,7 @@ class OrderDetailScreen(ModalScreen[None]):
                 yield Button("Изменить", id="edit", variant="primary")
                 yield Button("Оплата", id="pay", variant="success")
                 yield Button("Статус", id="status")
-                yield Button("Дедлайн", id="deadline")
+                yield Button("Дедлайн", id="deadline", disabled=order.status == "open")
             with Horizontal(classes="form-actions"):
                 yield Button("Вернуть из архива" if order.archived else "Архив", id="archive")
                 yield Button("Удалить заказ", id="delete", variant="error")
@@ -107,10 +107,18 @@ class OrderDetailScreen(ModalScreen[None]):
         text.append(f"Заказчик: {order.client_name or '—'}\n")
         if order.kind == "ych":
             text.append(f"Проект: {order.project_title or '—'} · слот {order.slot_number}\n")
-        text.append(f"Дедлайн: {deadline_display(order)}")
-        if order.deadline_from_project:
-            text.append(" (из проекта)", style="dim")
-        text.append("\n")
+        if order.kind == "ych" and order.status == "open":
+            text.append("Дедлайн: появится после бронирования\n")
+        elif order.deadline_date:
+            text.append(f"Дедлайн: {deadline_display(order)}")
+            if order.deadline_days is not None:
+                text.append(
+                    f" · {deadline_days_label(order.deadline_days)} от создания",
+                    style="dim",
+                )
+            text.append("\n")
+        else:
+            text.append("Дедлайн: —\n")
         text.append(f"Цена: {format_money(order.price_minor, order.currency)}\n")
         text.append(f"Оплачено: {format_money(order.paid_minor, order.currency)}\n")
         text.append(f"Остаток: {format_money(order.balance_minor, order.currency)}\n")

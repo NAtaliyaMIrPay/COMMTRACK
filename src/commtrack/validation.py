@@ -7,6 +7,16 @@ from urllib.parse import quote, urlparse
 
 from commtrack.config import normalize_currency
 
+DEADLINE_PRESETS: tuple[tuple[str, int], ...] = (
+    ("1 день", 1),
+    ("3 дня", 3),
+    ("7 дней", 7),
+    ("14 дней", 14),
+    ("30 дней", 30),
+    ("60 дней", 60),
+    ("90 дней", 90),
+)
+
 CURRENCY_EXPONENTS: dict[str, int] = {
     "BIF": 0,
     "CLP": 0,
@@ -160,6 +170,58 @@ def parse_deadline(value: str | None, base: date | None = None) -> tuple[str | N
     else:
         parsed_date = parse_date(text)
     return parsed_date.isoformat(), parse_time(parsed_time)
+
+
+def validate_deadline_days(value: int | str | None) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            value = int(text)
+        except ValueError as exc:
+            raise ValidationError("Срок должен быть целым числом дней.") from exc
+    days = int(value)
+    if days < 0:
+        raise ValidationError("Срок не может быть отрицательным.")
+    if days > 3650:
+        raise ValidationError("Срок не может быть больше 3650 дней.")
+    return days
+
+
+def deadline_days_label(days: int | None) -> str:
+    if days is None:
+        return "без срока"
+    value = abs(int(days))
+    if value % 10 == 1 and value % 100 != 11:
+        word = "день"
+    elif 2 <= value % 10 <= 4 and not 12 <= value % 100 <= 14:
+        word = "дня"
+    else:
+        word = "дней"
+    return f"{days} {word}"
+
+
+def compute_deadline_from_created(
+    created_at: str,
+    days: int,
+    time_value: str | None = None,
+) -> tuple[str, str | None]:
+    days = validate_deadline_days(days)
+    if days is None:
+        raise ValidationError("Срок не указан.")
+    text = created_at.strip()
+    try:
+        created_date = datetime.fromisoformat(text).date()
+    except ValueError:
+        try:
+            created_date = date.fromisoformat(text[:10])
+        except ValueError as exc:
+            raise ValidationError("Не удалось определить дату создания заказа.") from exc
+    deadline = created_date + timedelta(days=days)
+    return deadline.isoformat(), parse_time(time_value)
 
 
 def parse_month(value: str) -> tuple[date, date]:

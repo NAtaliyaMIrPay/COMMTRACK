@@ -9,7 +9,7 @@ from commtrack.validation import format_deadline
 
 
 def _order_line(order: Order) -> str:
-    deadline = format_deadline(order.effective_deadline_date, order.effective_deadline_time)
+    deadline = format_deadline(order.deadline_date, order.deadline_time)
     client = f" · {order.client_name}" if order.client_name else ""
     return f"#{order.id} {order.title}{client} — {deadline}"
 
