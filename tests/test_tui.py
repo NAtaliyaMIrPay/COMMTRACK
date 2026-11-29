@@ -10,6 +10,7 @@ from commtrack.tui.app import CommTrackApp
 from commtrack.tui.deadline import DeadlineEditor
 from commtrack.tui.details import ClientDetailScreen, OrderDetailScreen
 from commtrack.tui.forms import SettingsFormScreen
+from commtrack.tui.widgets import TableRowClicked
 
 
 def test_tui_commission_payment_and_detail(tmp_path):
@@ -385,3 +386,178 @@ def test_tui_quick_create_client_keeps_slot_deadline(tmp_path):
             assert updated.deadline_days == 3
 
     asyncio.run(scenario())
+
+
+def test_tui_quick_create_previews_contact_links(tmp_path):
+    async def scenario():
+        app = CommTrackApp(Database(tmp_path / "tui.db"), Config())
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            await pilot.press("a")
+            await pilot.pause()
+            await pilot.click("#new-client")
+            await pilot.pause()
+            telegram = app.screen.query_one("#telegram", Input)
+            discord = app.screen.query_one("#discord", Input)
+            telegram.value = "@bob"
+            discord.value = "123456789"
+            await pilot.pause()
+            assert str(app.screen.query_one("#telegram-preview").render()) == "https://t.me/bob"
+            assert (
+                str(app.screen.query_one("#discord-preview").render())
+                == "https://discord.com/users/123456789"
+            )
+            app.screen.query_one("#name", Input).value = "Bob"
+            await pilot.click("#save")
+            await pilot.pause()
+            client = app.service.list_clients()[0]
+            assert client.contact_for("telegram").url == "https://t.me/bob"
+            assert client.contact_for("discord").url == "https://discord.com/users/123456789"
+
+    asyncio.run(scenario())
+
+
+def test_tui_contact_pills_in_rows_and_actions(tmp_path):
+    async def scenario():
+        app = CommTrackApp(Database(tmp_path / "tui.db"), Config())
+        with_contacts = app.service.add_client(
+            "Alice",
+            contacts=[
+                {"platform": "telegram", "handle": "alice"},
+                {"platform": "discord", "handle": "alice_ds"},
+            ],
+        )
+        without_contacts = app.service.add_client("Bob")
+        order = app.service.add_commission(
+            "Portrait",
+            client_id=with_contacts.id,
+            price_minor=100000,
+            deadline_days=7,
+        )
+        app.service.add_commission(
+            "No contacts",
+            client_id=without_contacts.id,
+            deadline_days=7,
+        )
+        project = app.service.add_ych_project("YCH", slots_total=1, auto_create_slots=True)
+        slot = app.service.list_ych_slots(project.id)[0]
+        app.service.update_order(slot.id, client_id=with_contacts.id, status="reserved")
+        opened = []
+        copied = []
+        app.open_url = lambda url: opened.append(url)
+        app.copy_to_clipboard = lambda text: copied.append(text)
+
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            tabs = app.screen.query_one("TabbedContent")
+            tabs.active = "tab-commissions"
+            await pilot.pause()
+            from commtrack.tui.panes import CommissionsPane
+
+            pane = app.screen.query_one(CommissionsPane)
+            table = app.screen.query_one("#commission-table", DataTable)
+            row_index = next(index for index, item in enumerate(pane.orders) if item.id == order.id)
+            cells = table.get_row_at(row_index)
+            assert str(cells[pane.comm_tg_column]).strip() == "TG"
+            assert str(cells[pane.comm_ds_column]).strip() == "DS"
+            pane.on_table_row_clicked(TableRowClicked(table, row_index, None, pane.comm_tg_column))
+            pane.on_table_row_clicked(TableRowClicked(table, row_index, None, pane.comm_ds_column))
+            await pilot.pause()
+            assert opened == ["https://t.me/alice"]
+            assert copied == ["alice_ds"]
+            assert type(app.screen).__name__ == "MainScreen"
+
+            tabs.active = "tab-clients"
+            await pilot.pause()
+            from commtrack.tui.panes import ClientsPane
+
+            clients_pane = app.screen.query_one(ClientsPane)
+            client_table = app.screen.query_one("#client-table", DataTable)
+            bob_index = next(
+                index
+                for index, item in enumerate(clients_pane.clients)
+                if item.id == without_contacts.id
+            )
+            bob_cells = client_table.get_row_at(bob_index)
+            assert str(bob_cells[clients_pane.client_tg_column]) == ""
+            assert str(bob_cells[clients_pane.client_ds_column]) == ""
+
+            tabs.active = "tab-ych"
+            await pilot.pause()
+            from commtrack.tui.panes import YchPane
+
+            ych_pane = app.screen.query_one(YchPane)
+            slot_table = app.screen.query_one("#slot-table", DataTable)
+            slot_index = next(
+                index for index, item in enumerate(ych_pane.slots) if item.id == slot.id
+            )
+            slot_cells = slot_table.get_row_at(slot_index)
+            assert str(slot_cells[ych_pane.slot_tg_column]).strip() == "TG"
+            assert str(slot_cells[ych_pane.slot_ds_column]).strip() == "DS"
+
+    asyncio.run(scenario())
+
+
+def test_tui_contact_pill_click_does_not_open_order(tmp_path):
+    async def scenario():
+        app = CommTrackApp(Database(tmp_path / "tui.db"), Config())
+        client = app.service.add_client(
+            "Alice", contacts=[{"platform": "telegram", "handle": "alice"}]
+        )
+        app.service.add_commission(
+            "Portrait", client_id=client.id, price_minor=100000, deadline_days=7
+        )
+        opened = []
+        app.open_url = lambda url: opened.append(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            tabs = app.screen.query_one("TabbedContent")
+            tabs.active = "tab-commissions"
+            await pilot.pause()
+            from commtrack.tui.panes import CommissionsPane
+
+            pane = app.screen.query_one(CommissionsPane)
+            table = app.screen.query_one("#commission-table", DataTable)
+            x = (
+                table.region.x
+                + 1
+                + sum(column.width for column in table.ordered_columns[: pane.comm_tg_column])
+                + 2 * pane.comm_tg_column
+            )
+            y = table.region.y + 2
+            await pilot.click(offset=(x, y))
+            await pilot.pause()
+            assert opened == ["https://t.me/alice"]
+            assert type(app.screen).__name__ == "MainScreen"
+
+    asyncio.run(scenario())
+
+
+def test_resolve_contact_url_fallback():
+    from commtrack.models import Contact
+    from commtrack.tui.helpers import resolve_contact_url
+
+    telegram = Contact(
+        id=1,
+        client_id=1,
+        platform="telegram",
+        handle="alice",
+        url=None,
+    )
+    discord_id = Contact(
+        id=2,
+        client_id=1,
+        platform="discord",
+        handle="123456789",
+        url=None,
+    )
+    discord_name = Contact(
+        id=3,
+        client_id=1,
+        platform="discord",
+        handle="alice_ds",
+        url=None,
+    )
+    assert resolve_contact_url(telegram) == "https://t.me/alice"
+    assert resolve_contact_url(discord_id) == "https://discord.com/users/123456789"
+    assert resolve_contact_url(discord_name) is None

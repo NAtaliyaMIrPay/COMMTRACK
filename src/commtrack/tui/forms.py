@@ -28,6 +28,7 @@ from commtrack.validation import (
     parse_money,
     parse_params,
     parse_payment_date,
+    validate_contact,
 )
 
 
@@ -109,11 +110,43 @@ class NewClientScreen(FormScreen):
             yield Label("Имя")
             yield Input(id="name", placeholder="Имя или ник")
             yield Label("Telegram")
-            yield Input(id="telegram", placeholder="@username")
+            with Vertical():
+                yield Input(id="telegram", placeholder="@username")
+                yield Static("", id="telegram-preview", classes="hint")
             yield Label("Discord")
-            yield Input(id="discord", placeholder="username или ID")
+            with Vertical():
+                yield Input(id="discord", placeholder="username или ID")
+                yield Static("", id="discord-preview", classes="hint")
             yield Label("Заметка")
             yield TextArea(id="notes")
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.input.id not in {"telegram", "discord"}:
+            return
+        if event.input.id == "telegram":
+            preview = self.query_one("#telegram-preview", Static)
+            value = event.value.strip()
+            if not value:
+                preview.update("")
+                return
+            try:
+                _, url = validate_contact("telegram", value)
+            except ValidationError:
+                preview.update("Некорректный Telegram username.")
+            else:
+                preview.update(url or "")
+            return
+        preview = self.query_one("#discord-preview", Static)
+        value = event.value.strip()
+        if not value:
+            preview.update("")
+            return
+        try:
+            _, url = validate_contact("discord", value)
+        except ValidationError:
+            preview.update("Некорректный Discord username или ID.")
+        else:
+            preview.update(url or "Username будет скопирован.")
 
     def save(self) -> None:
         name = self.query_one("#name", Input).value.strip()
@@ -828,7 +861,8 @@ class HelpScreen(ModalScreen[None]):
                 "  В карточке доступны контакты, оплаты, смена статуса и дедлайна.\n\n"
                 "Заказчики\n"
                 "  В форме заказа и YCH-слота кнопка «+ Новый» создаёт заказчика\n"
-                "  без выхода из формы и сразу выбирает его.\n\n"
+                "  без выхода из формы и сразу выбирает его.\n"
+                "  В строках таблиц TG/DS открывают контакт, если он есть.\n\n"
                 "Контакты\n"
                 "  Telegram открывается в браузере.\n"
                 "  Discord с числовым ID открывается в браузере, иначе username копируется.\n\n"

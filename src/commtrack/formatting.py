@@ -81,6 +81,14 @@ def rich_money(minor: int, currency: str, style: str = "") -> Text:
     return Text(format_money(minor, currency), style=style)
 
 
+def contact_pill(contact: Contact | None, platform: str) -> Text:
+    if contact is None:
+        return Text("")
+    if platform == "telegram":
+        return Text(" TG ", style="bold white on #229ED9", no_wrap=True)
+    return Text(" DS ", style="bold white on #5865F2", no_wrap=True)
+
+
 def contact_text(contact: Contact) -> str:
     if contact.url:
         return f"{contact.platform_label}: {contact.display}"

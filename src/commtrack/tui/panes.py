@@ -7,6 +7,7 @@ from textual.widget import Widget
 from textual.widgets import Button, Checkbox, DataTable, Input, Select, Static
 
 from commtrack.formatting import (
+    contact_pill,
     rich_deadline,
     rich_money,
     rich_status,
@@ -25,6 +26,7 @@ from commtrack.tui.forms import (
     YchSlotFormScreen,
 )
 from commtrack.tui.helpers import (
+    activate_contact,
     open_contact,
     status_options,
 )
@@ -59,6 +61,22 @@ class Pane(Widget):
         self.app.push_screen(
             OrderDetailScreen(self.service, order_id), lambda _: self.refresh_data()
         )
+
+    def open_client_contact(self, client_id: int | None, platform: str) -> None:
+        if client_id is None:
+            return
+        try:
+            client = self.service.get_client(client_id)
+        except LookupError:
+            return
+        contact = client.contact_for(platform)
+        if contact is None:
+            return
+        action = activate_contact(self.app, contact)
+        if action == "copied":
+            self.notify("Discord username скопирован.")
+        elif action == "failed":
+            self.notify("Не удалось открыть контакт.", severity="error")
 
 
 class DashboardPane(Pane):
@@ -203,11 +221,15 @@ class CommissionsPane(Pane):
         table = self.query_one("#commission-table", DataTable)
         table.add_column("ID", width=4)
         table.add_column("Название")
-        table.add_column("Заказчик", width=10)
-        table.add_column("Дедлайн", width=18)
-        table.add_column("Статус", width=14)
-        table.add_column("Оплачено", width=10)
-        table.add_column("Остаток", width=10)
+        table.add_column("Заказчик", width=8)
+        table.add_column("Дедлайн", width=16)
+        table.add_column("Статус", width=12)
+        self.comm_tg_column = len(table.ordered_columns)
+        table.add_column("TG", width=4)
+        self.comm_ds_column = len(table.ordered_columns)
+        table.add_column("DS", width=4)
+        table.add_column("Оплачено", width=8)
+        table.add_column("Остаток", width=8)
         self.refresh_data()
 
     def refresh_data(self) -> None:
@@ -222,15 +244,21 @@ class CommissionsPane(Pane):
             include_archived=show_archived,
         )
         orders = self.orders
+        clients = {client.id: client for client in self.service.list_clients(include_archived=True)}
         table = self.query_one("#commission-table", DataTable)
         table.clear()
         for order in orders:
+            client = clients.get(order.client_id) if order.client_id else None
+            telegram = client.contact_for("telegram") if client else None
+            discord = client.contact_for("discord") if client else None
             table.add_row(
                 str(order.id),
                 order.title,
                 order.client_name or "—",
                 rich_deadline(order, self.service.config.due_soon_days),
                 rich_status(order),
+                contact_pill(telegram, "telegram"),
+                contact_pill(discord, "discord"),
                 rich_money(order.paid_minor, order.currency),
                 rich_money(order.balance_minor, order.currency),
                 key=str(order.id),
@@ -269,7 +297,13 @@ class CommissionsPane(Pane):
             return
         index = event.row_index
         if 0 <= index < len(self.orders):
-            self.open_order(self.orders[index].id)
+            order = self.orders[index]
+            if event.column_index == self.comm_tg_column:
+                self.open_client_contact(order.client_id, "telegram")
+            elif event.column_index == self.comm_ds_column:
+                self.open_client_contact(order.client_id, "discord")
+            else:
+                self.open_order(order.id)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button_id = event.button.id or ""
@@ -320,9 +354,13 @@ class YchPane(Pane):
         slot_table = self.query_one("#slot-table", DataTable)
         slot_table.add_column("ID", width=4)
         slot_table.add_column("#", width=4)
-        slot_table.add_column("Заказчик", width=12)
+        slot_table.add_column("Заказчик", width=10)
         slot_table.add_column("Дедлайн", width=16)
         slot_table.add_column("Статус", width=12)
+        self.slot_tg_column = len(slot_table.ordered_columns)
+        slot_table.add_column("TG", width=4)
+        self.slot_ds_column = len(slot_table.ordered_columns)
+        slot_table.add_column("DS", width=4)
         slot_table.add_column("Остаток", width=10)
         self.refresh_data()
 
@@ -372,13 +410,19 @@ class YchPane(Pane):
         self.slots = self.service.list_ych_slots(
             self.selected_project_id, include_archived=show_archived
         )
+        clients = {client.id: client for client in self.service.list_clients(include_archived=True)}
         for order in self.slots:
+            client = clients.get(order.client_id) if order.client_id else None
+            telegram = client.contact_for("telegram") if client else None
+            discord = client.contact_for("discord") if client else None
             slot_table.add_row(
                 str(order.id),
                 str(order.slot_number or "—"),
                 order.client_name or "—",
                 rich_deadline(order, self.service.config.due_soon_days),
                 rich_status(order),
+                contact_pill(telegram, "telegram"),
+                contact_pill(discord, "discord"),
                 rich_money(order.balance_minor, order.currency),
                 key=str(order.id),
             )
@@ -418,7 +462,13 @@ class YchPane(Pane):
         elif event.data_table.id == "slot-table":
             index = event.row_index
             if 0 <= index < len(self.slots):
-                self.open_order(self.slots[index].id)
+                order = self.slots[index]
+                if event.column_index == self.slot_tg_column:
+                    self.open_client_contact(order.client_id, "telegram")
+                elif event.column_index == self.slot_ds_column:
+                    self.open_client_contact(order.client_id, "discord")
+                else:
+                    self.open_order(order.id)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button_id = event.button.id or ""
@@ -484,8 +534,12 @@ class ClientsPane(Pane):
 
     def on_mount(self) -> None:
         client_table = self.query_one("#client-table", DataTable)
-        client_table.add_column("ID", width=5)
+        client_table.add_column("ID", width=4)
         client_table.add_column("Имя")
+        self.client_tg_column = len(client_table.ordered_columns)
+        client_table.add_column("TG", width=4)
+        self.client_ds_column = len(client_table.ordered_columns)
+        client_table.add_column("DS", width=4)
         client_table.add_column("Контакты")
         client_table.add_column("Заметки")
         contact_table = self.query_one("#contact-table", DataTable)
@@ -510,6 +564,8 @@ class ClientsPane(Pane):
             client_table.add_row(
                 str(client.id),
                 client.name + (" (архив)" if client.archived else ""),
+                contact_pill(client.contact_for("telegram"), "telegram"),
+                contact_pill(client.contact_for("discord"), "discord"),
                 contacts,
                 client.notes or "—",
                 key=str(client.id),
@@ -575,8 +631,14 @@ class ClientsPane(Pane):
         if event.data_table.id == "client-table":
             index = event.row_index
             if 0 <= index < len(self.clients):
-                self.selected_client_id = self.clients[index].id
-                self._refresh_contacts()
+                client = self.clients[index]
+                if event.column_index == self.client_tg_column:
+                    self.open_client_contact(client.id, "telegram")
+                elif event.column_index == self.client_ds_column:
+                    self.open_client_contact(client.id, "discord")
+                else:
+                    self.selected_client_id = client.id
+                    self._refresh_contacts()
         elif event.data_table.id == "contact-table":
             index = event.row_index
             if 0 <= index < len(self.contacts):

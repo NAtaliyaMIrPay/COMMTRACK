@@ -13,7 +13,7 @@ from commtrack.models import (
     status_label,
 )
 from commtrack.services import CommTrack
-from commtrack.validation import format_money
+from commtrack.validation import ValidationError, format_money, validate_contact
 
 
 def client_options(service: CommTrack, include_none: bool = True) -> list[tuple[str, int]]:
@@ -61,11 +61,28 @@ def copy_text(app: App, text: str) -> bool:
         return False
 
 
-def open_contact(app: App, contact: Contact) -> bool:
+def resolve_contact_url(contact: Contact) -> str | None:
     if contact.url:
+        return contact.url
+    try:
+        _, url = validate_contact(contact.platform, contact.handle)
+    except ValidationError:
+        return None
+    return url
+
+
+def activate_contact(app: App, contact: Contact) -> str:
+    url = resolve_contact_url(contact)
+    if url:
         try:
-            app.open_url(contact.url)
-            return True
+            app.open_url(url)
+            return "opened"
         except Exception:
-            return False
-    return copy_text(app, contact.handle)
+            return "failed"
+    if copy_text(app, contact.handle):
+        return "copied"
+    return "failed"
+
+
+def open_contact(app: App, contact: Contact) -> bool:
+    return activate_contact(app, contact) != "failed"
