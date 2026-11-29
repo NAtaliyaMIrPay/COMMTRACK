@@ -114,7 +114,7 @@ python3 -m venv .venv
 - `tests/test_migration.py` — миграции и backup.
 - `tests/test_config.py` — конфиг.
 - Тесты не должны обращаться к сети и к домашней базе.
-- При изменении поведения обновляй README и TUI-справку.
+- При изменении поведения обновляй `README.md` (English), `README.rus.md` (Russian) и TUI-справку.
 
 ## Лицензия
 

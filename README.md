@@ -1,30 +1,32 @@
 # COMMTRACK
 
+[English](README.md) | [Русский](README.rus.md)
+
 [![CI](https://github.com/NAtaliyaMIrPay/COMMTRACK/actions/workflows/ci.yml/badge.svg)](https://github.com/NAtaliyaMIrPay/COMMTRACK/actions/workflows/ci.yml)
 
-Локальная утилита для учёта коммишек, YCH-заказов, дедлайнов, контактов заказчиков и заработка. Работает в терминале: полноэкранный TUI и CLI. Данные хранятся только на компьютере в SQLite.
+A local terminal utility for tracking art commissions, YCH orders, deadlines, client contacts, and earnings. It runs in the terminal with a full-screen TUI and a CLI. All data stays on your computer in SQLite.
 
-## Возможности
+## Features
 
-- Коммишки и YCH разделены по типам.
-- YCH-проект содержит несколько слотов: свободных или закреплённых за заказчиками.
-- Заказчики с несколькими контактами Telegram и Discord.
-- Быстрое создание заказчика прямо из формы коммишки или YCH-слота.
-- Кнопки TG/DS в строках коммишек, слотов и заказчиков, если у клиента есть соответствующий контакт.
-- Контакты кликабельны в CLI; в TUI есть кнопки открытия и копирования.
-- Дедлайны у коммишек и каждого YCH-слота: срок от даты добавления или точная дата.
-- Свободный YCH-слот не имеет дедлайна; при бронировании применяется выбранный срок или срок по умолчанию.
-- Просроченные и ближайшие дедлайны подсвечиваются.
-- Параметры заказа в формате `ключ=значение`.
-- Оплаты частями, депозиты, доплаты; остаток и переплата считаются автоматически.
-- Несколько валют без конвертации: итоги отдельно по RUB, USD, EUR и другим кодам.
-- Дашборд, поиск, фильтры, статистика по месяцам и типам заказов.
-- Экспорт JSON/CSV, резервные копии SQLite.
-- Опциональные уведомления `notify-send` для cron/systemd.
+- Commissions and YCH orders are tracked separately.
+- A YCH project contains multiple slots: open or assigned to clients.
+- Clients can have multiple Telegram and Discord contacts.
+- Create a client directly from a commission or YCH slot form.
+- TG/DS buttons in commission, slot, and client rows when the client has the matching contact.
+- Contacts are clickable in the CLI; the TUI has open and copy actions.
+- Deadlines for commissions and each YCH slot: a term from the creation date or an exact date.
+- Open YCH slots have no deadline; booking applies the selected term or the default term.
+- Overdue and upcoming deadlines are highlighted.
+- Order parameters in `key=value` format.
+- Partial payments, deposits, and top-ups; remaining balance and overpayment are calculated automatically.
+- Multiple currencies without conversion: totals are shown separately for RUB, USD, EUR, and other codes.
+- Dashboard, search, filters, and statistics by month and order type.
+- JSON/CSV export and SQLite backups.
+- Optional `notify-send` notifications for cron/systemd.
 
-## Установка
+## Installation
 
-Требуется Python 3.11+.
+Requires Python 3.11+.
 
 ```bash
 git clone https://github.com/NAtaliyaMIrPay/COMMTRACK.git
@@ -34,61 +36,63 @@ python3 -m venv .venv
 .venv/bin/commtrack init
 ```
 
-Или через pipx из клонированного репозитория:
+Or with pipx from the cloned repository:
 
 ```bash
 pipx install --editable .
 commtrack init
 ```
 
-`init` создаёт базу и конфиг. По умолчанию используется RUB, горизонт ближайших дедлайнов — 3 дня, срок по умолчанию — 14 дней.
+`init` creates the database and config. Defaults: RUB, a 3-day upcoming deadline horizon, and a 14-day default term.
 
 ```bash
 commtrack init --currency USD --due-days 5 --default-deadline-days 10
 ```
 
-## Запуск
+## Running
 
 ```bash
-commtrack          # открывает TUI
-commtrack tui      # тоже TUI
-commtrack --help   # список команд
+commtrack          # opens the TUI
+commtrack tui      # also opens the TUI
+commtrack --help   # list commands
 ```
 
-Данные:
+Data:
 
-- база: `~/.local/share/commtrack/commtrack.db`
-- конфиг: `~/.config/commtrack/config.toml`
-- резервные копии: `~/.local/share/commtrack/backups/`
+- database: `~/.local/share/commtrack/commtrack.db`
+- config: `~/.config/commtrack/config.toml`
+- backups: `~/.local/share/commtrack/backups/`
 
-Пути можно переопределить через `--db` и `--config`, а также переменные окружения `COMMTRACK_DB`, `COMMTRACK_CONFIG`, `COMMTRACK_DATA_DIR`, `COMMTRACK_CONFIG_DIR`.
+Paths can be overridden with `--db` and `--config`, as well as the `COMMTRACK_DB`, `COMMTRACK_CONFIG`, `COMMTRACK_DATA_DIR`, and `COMMTRACK_CONFIG_DIR` environment variables.
 
 ## TUI
 
-Разделы: **Дашборд**, **Коммишки**, **YCH**, **Заказчики**, **Заработок**.
+> The current TUI is in Russian; an English localization is planned.
 
-- `a` — добавить в текущем разделе
-- `r` — обновить данные
-- `?` — справка
-- `q` — выход
-- `Ctrl+S` — настройки
-- `Ctrl+E` — экспорт
+Sections: **Dashboard**, **Commissions**, **YCH**, **Clients**, **Earnings**.
 
-Клик по строке таблицы открывает карточку заказа или заказчика. В карточке заказа можно изменить параметры, статус, дедлайн, добавить/изменить/удалить оплату, архивировать или удалить заказ. В карточке заказчика — управлять контактами и открывать связанные заказы. Флажок «Показывать архив» в разделах коммишек, YCH и заказчиков открывает архивные записи для восстановления.
+- `a` — add in the current section
+- `r` — refresh data
+- `?` — help
+- `q` — quit
+- `Ctrl+S` — settings
+- `Ctrl+E` — export
 
-В формах коммишки и YCH-слота рядом с выбором заказчика есть кнопка **«+ Новый»**. Она открывает быструю форму: имя, Telegram, Discord и заметка. Заказчик сразу создаётся и выбирается в текущей форме; введённые данные заказа не теряются. В YCH-слоте создание заказчика автоматически переводит слот в «Забронирован» и показывает дедлайн. Под полями контактов показывается предпросмотр ссылок: Telegram — `https://t.me/username`, Discord — ссылка по числовому ID или подсказка о копировании username.
+Clicking a table row opens the order or client details. In order details you can change parameters, status, and deadline; add, edit, or delete a payment; archive or delete the order. In client details you can manage contacts and open related orders. The **Show archived** checkbox in Commissions, YCH, and Clients reveals archived records for restoration.
 
-В строках коммишек, YCH-слотов и заказчиков есть кликабельные пилюли **TG** и **DS**. Они появляются только при наличии соответствующего контакта. Клик по TG открывает Telegram, клик по DS открывает профиль по числовому ID или копирует username. Клик по остальным ячейкам сохраняет прежнее поведение.
+In commission and YCH-slot forms, the **+ New** button next to client selection opens a quick form: name, Telegram, Discord, and note. The client is created and selected in the current form; entered order data is preserved. In a YCH slot, creating a client automatically moves the slot to **Reserved** and shows the deadline. A link preview is shown under the contact fields: Telegram — `https://t.me/username`; Discord — a link for a numeric ID or a hint that the username will be copied.
 
-Дедлайн в TUI выбирается одним из способов:
+Commission, YCH-slot, and client rows have clickable **TG** and **DS** pills. They appear only when the matching contact exists. Clicking TG opens Telegram; clicking DS opens the profile for a numeric ID or copies the username. Clicking other cells keeps the previous behavior.
 
-- срок от даты создания: 1, 3, 7, 14, 30, 60, 90 дней или свой срок;
-- точная дата и время;
-- без дедлайна.
+The TUI deadline can be set in one of the following ways:
 
-Для свободного YCH-слота поле дедлайна скрыто. При бронировании слот получает выбранный срок; если срок не указан, используется значение из настроек. Если вернуть слот в «Свободен», дедлайн очищается.
+- a term from the creation date: 1, 3, 7, 14, 30, 60, 90 days or a custom term;
+- an exact date and time;
+- no deadline.
 
-## CLI-примеры
+For an open YCH slot, the deadline field is hidden. On booking, the slot gets the selected term; if no term is specified, the value from settings is used. Returning the slot to **Open** clears the deadline.
+
+## CLI examples
 
 ```bash
 commtrack client add --name "Alice" --telegram alice --discord 123456789
@@ -116,22 +120,22 @@ commtrack export --format json --output ~/commtrack-export.json
 commtrack backup
 ```
 
-Для коммишек и YCH-слотов доступны два режима:
+Two modes are available for commissions and YCH slots:
 
-- `--days N` — срок в днях от даты создания заказа или слота;
-- `--due DATE` — точная дата (`2026-12-05`, `05.12.2026`, `2026-12-05 18:00`).
+- `--days N` — term in days from the order or slot creation date;
+- `--due DATE` — exact date (`2026-12-05`, `05.12.2026`, `2026-12-05 18:00`).
 
-`--days` и `--due` взаимоисключающие. `commtrack due ID -` очищает дедлайн. Свободный YCH-слот не может иметь дедлайн; сначала забронируйте его.
+`--days` and `--due` are mutually exclusive. `commtrack due ID -` clears the deadline. An open YCH slot cannot have a deadline; book it first.
 
-## Фоновые уведомления
+## Background notifications
 
 ```bash
 commtrack check --notify
 ```
 
-Команда подходит для cron или systemd-таймера. Если `notify-send` не установлен, сообщение выводится в терминал. TUI показывает напоминания при запуске.
+The command is suitable for cron or a systemd timer. If `notify-send` is not installed, the message is printed to the terminal. The TUI shows reminders on startup.
 
-Пример systemd timer:
+Example systemd timer:
 
 ```ini
 # ~/.config/systemd/user/commtrack-check.service
@@ -158,7 +162,7 @@ WantedBy=timers.target
 systemctl --user enable --now commtrack-check.timer
 ```
 
-## Разработка
+## Development
 
 ```bash
 .venv/bin/pip install -e ".[dev]"
@@ -166,32 +170,31 @@ systemctl --user enable --now commtrack-check.timer
 .venv/bin/pytest
 ```
 
-Структура:
+Structure:
 
 ```text
 src/commtrack/
 ├── cli.py          # Typer CLI
-├── db.py           # SQLite и миграции
-├── models.py       # доменные модели
-├── services.py     # бизнес-логика, общая для CLI и TUI
-├── validation.py   # деньги, даты, сроки, контакты
+├── db.py           # SQLite and migrations
+├── models.py       # domain models
+├── services.py     # business logic shared by CLI and TUI
+├── validation.py   # money, dates, terms, contacts
 ├── notifications.py
 └── tui/            # Textual: app, panes, forms, details, deadline editor
 ```
 
-Бизнес-логика не зависит от Textual или Typer. Это позволяет позже добавить FastAPI и Vite-фронтенд без переписывания ядра.
+Business logic does not depend on Textual or Typer. This makes it possible to add a FastAPI and Vite frontend later without rewriting the core.
 
+## Deadline migration
 
-## Миграция дедлайнов
+When upgrading an old database, COMMTRACK automatically creates a backup and moves the YCH project deadline to non-open slots that do not have their own deadline. The project deadline fields are then removed from the schema. Open slots remain without a deadline; under the new model it appears on booking.
 
-При обновлении старой базы COMMTRACK автоматически создаёт backup и переносит дедлайн YCH-проекта в несвободные слоты без собственного дедлайна. Затем поля дедлайна проекта удаляются из схемы. Свободные слоты остаются без дедлайна — по новой модели он появляется при бронировании.
+## License
 
-## Лицензия
+COMMTRACK is distributed under **FURLS 1.0** (`LicenseRef-FURLS-1.0`) — source-available, community-scoped, strongly reciprocal. It is not OSI open source and not FSF free software; the license is incompatible with GPL/AGPL.
 
-COMMTRACK распространяется по **FURLS 1.0** (`LicenseRef-FURLS-1.0`) — source-available, community-scoped, strongly reciprocal. Это не OSI open-source и не FSF free software; лицензия несовместима с GPL/AGPL.
+- Full text: [LICENSE.md](LICENSE.md)
+- Deed Roll and attribution: [NOTICE.md](NOTICE.md)
+- Dependency licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
-- Полный текст: [LICENSE.md](LICENSE.md)
-- Deed Roll и атрибуция: [NOTICE.md](NOTICE.md)
-- Лицензии зависимостей: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
-
-Сторонние библиотеки остаются под своими лицензиями и не покрываются FURLS 1.0.
+Third-party libraries remain under their own licenses and are not covered by FURLS 1.0.
