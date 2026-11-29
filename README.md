@@ -1,5 +1,7 @@
 # COMMTRACK
 
+[![CI](https://github.com/NAtaliyaMIrPay/COMMTRACK/actions/workflows/ci.yml/badge.svg)](https://github.com/NAtaliyaMIrPay/COMMTRACK/actions/workflows/ci.yml)
+
 Локальная утилита для учёта коммишек, YCH-заказов, дедлайнов, контактов заказчиков и заработка. Работает в терминале: полноэкранный TUI и CLI. Данные хранятся только на компьютере в SQLite.
 
 ## Возможности
@@ -25,16 +27,17 @@
 Требуется Python 3.11+.
 
 ```bash
-cd ~/devel/commtrack
+git clone https://github.com/NAtaliyaMIrPay/COMMTRACK.git
+cd COMMTRACK
 python3 -m venv .venv
 .venv/bin/pip install -e .
 .venv/bin/commtrack init
 ```
 
-Или через pipx:
+Или через pipx из клонированного репозитория:
 
 ```bash
-pipx install --editable ~/devel/commtrack
+pipx install --editable .
 commtrack init
 ```
 
@@ -182,3 +185,13 @@ src/commtrack/
 ## Миграция дедлайнов
 
 При обновлении старой базы COMMTRACK автоматически создаёт backup и переносит дедлайн YCH-проекта в несвободные слоты без собственного дедлайна. Затем поля дедлайна проекта удаляются из схемы. Свободные слоты остаются без дедлайна — по новой модели он появляется при бронировании.
+
+## Лицензия
+
+COMMTRACK распространяется по **FURLS 1.0** (`LicenseRef-FURLS-1.0`) — source-available, community-scoped, strongly reciprocal. Это не OSI open-source и не FSF free software; лицензия несовместима с GPL/AGPL.
+
+- Полный текст: [LICENSE.md](LICENSE.md)
+- Deed Roll и атрибуция: [NOTICE.md](NOTICE.md)
+- Лицензии зависимостей: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+
+Сторонние библиотеки остаются под своими лицензиями и не покрываются FURLS 1.0.

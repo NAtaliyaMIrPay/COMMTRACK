@@ -116,11 +116,18 @@ python3 -m venv .venv
 - Тесты не должны обращаться к сети и к домашней базе.
 - При изменении поведения обновляй README и TUI-справку.
 
+## Лицензия
+
+- Проект распространяется по FURLS 1.0 (`LicenseRef-FURLS-1.0`), а не по MIT.
+- FURLS — source-available, не OSI/FSF и несовместима с GPL/AGPL.
+- Не перелицензируй сторонние зависимости под FURLS; они остаются под своими лицензиями.
+- Сохраняй `LICENSE.md`, `NOTICE.md` (Deed Roll) и `THIRD_PARTY_NOTICES.md`.
+- При добавлении GPL/AGPL-зависимости сначала обсуди с пользователем смену лицензии.
+
 ## Git
 
 - Не коммить и не пушь без явной просьбы пользователя.
 - Не коммить `.venv`, кэши, `*.egg-info`, временные БД.
-- Локальный email репозитория: `NAtaliyaMIrPay@users.noreply.github.com`.
-- `user.name` в конфиге не задан. Для коммита можно использовать:
-  `git -c user.name=NAtaliyaMIrPay -c user.email=NAtaliyaMIrPay@users.noreply.github.com commit ...`
+- Глобальные `user.name` и `user.email` настроены:
+  `NAtaliyaMIrPay <NAtaliyaMIrPay@users.noreply.github.com>`.
 - Commit messages — краткие, на английском, в повелительном наклонении.
