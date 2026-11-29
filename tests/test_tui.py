@@ -1,0 +1,210 @@
+from __future__ import annotations
+
+import asyncio
+
+from textual.widgets import Checkbox, DataTable, Input, Select
+
+from commtrack.config import Config
+from commtrack.db import Database
+from commtrack.tui.app import CommTrackApp
+from commtrack.tui.details import ClientDetailScreen
+from commtrack.tui.forms import SettingsFormScreen
+
+
+def test_tui_commission_payment_and_detail(tmp_path):
+    async def scenario():
+        app = CommTrackApp(Database(tmp_path / "tui.db"), Config())
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            await pilot.press("a")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "CommissionFormScreen"
+            app.screen.query_one("#title", Input).value = "TUI portrait"
+            app.screen.query_one("#price", Input).value = "1500"
+            app.screen.query_one("#currency", Input).value = "RUB"
+            app.screen.query_one("#deadline", Input).value = "+7d"
+            await pilot.click("#save")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "MainScreen"
+            orders = app.service.list_orders()
+            assert len(orders) == 1
+            assert app.screen.query_one("#dash-table", DataTable).row_count == 1
+
+            table = app.screen.query_one("#dash-table", DataTable)
+            await pilot.click(offset=(table.region.x + 4, table.region.y + 2))
+            await pilot.pause()
+            assert type(app.screen).__name__ == "OrderDetailScreen"
+            await pilot.click("#pay")
+            await pilot.pause()
+            app.screen.query_one("#amount", Input).value = "500"
+            await pilot.click("#save")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "OrderDetailScreen"
+            assert app.service.get_order(orders[0].id).paid_minor == 50000
+            assert app.screen.query_one("#payments", DataTable).row_count == 1
+
+            await pilot.press("escape")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "MainScreen"
+
+    asyncio.run(scenario())
+
+
+def test_tui_client_contact_and_detail(tmp_path):
+    async def scenario():
+        app = CommTrackApp(Database(tmp_path / "tui.db"), Config())
+        client = app.service.add_client("Alice")
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            tabs = app.screen.query_one("TabbedContent")
+            tabs.active = "tab-clients"
+            await pilot.pause()
+            assert app.screen.query_one("#client-table", DataTable).row_count == 1
+            await pilot.click("#client-contact-add")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "ContactFormScreen"
+            app.screen.query_one("#handle", Input).value = "alice"
+            await pilot.click("#save")
+            await pilot.pause()
+            assert len(app.service.get_client(client.id).contacts) == 1
+            assert app.screen.query_one("#contact-table", DataTable).row_count == 1
+
+            app.push_screen(ClientDetailScreen(app.service, client.id))
+            await pilot.pause()
+            assert type(app.screen).__name__ == "ClientDetailScreen"
+            assert app.screen.query_one("#contacts", DataTable).row_count == 1
+            await pilot.press("escape")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "MainScreen"
+
+    asyncio.run(scenario())
+
+
+def test_tui_ych_project_and_slot(tmp_path):
+    async def scenario():
+        app = CommTrackApp(Database(tmp_path / "tui.db"), Config())
+        client = app.service.add_client("Alice")
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            tabs = app.screen.query_one("TabbedContent")
+            tabs.active = "tab-ych"
+            await pilot.pause()
+            await pilot.press("a")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "YchProjectFormScreen"
+            app.screen.query_one("#title", Input).value = "YCH Autumn"
+            app.screen.query_one("#price", Input).value = "3000"
+            app.screen.query_one("#slots", Input).value = "2"
+            app.screen.query_one("#deadline", Input).value = "+10d"
+            await pilot.click("#save")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "MainScreen"
+            projects = app.service.list_ych_projects()
+            assert len(projects) == 1
+            assert len(app.service.list_ych_slots(projects[0].id)) == 2
+            assert app.screen.query_one("#project-table", DataTable).row_count == 1
+            assert app.screen.query_one("#slot-table", DataTable).row_count == 2
+
+            await pilot.click("#ych-add-slot")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "YchSlotFormScreen"
+            app.screen.query_one("#client", Select).value = client.id
+            await pilot.pause()
+            app.screen.query_one("#status", Select).value = "reserved"
+            app.screen.query_one("#price", Input).value = "3500"
+            await pilot.click("#save")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "MainScreen"
+            assert len(app.service.list_ych_slots(projects[0].id)) == 3
+
+    asyncio.run(scenario())
+
+
+def test_tui_export_and_help(tmp_path):
+    async def scenario():
+        app = CommTrackApp(Database(tmp_path / "tui.db"), Config())
+        app.service.add_client("Alice")
+        app.service.add_commission("Portrait", client_id=1, price_minor=100000)
+        output = tmp_path / "export.json"
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            tabs = app.screen.query_one("TabbedContent")
+            tabs.active = "tab-earnings"
+            await pilot.pause()
+            await pilot.click("#earn-export")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "ExportFormScreen"
+            app.screen.query_one("#output", Input).value = str(output)
+            await pilot.click("#save")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "MainScreen"
+            assert output.exists()
+
+            await pilot.press("?")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "HelpScreen"
+            await pilot.press("escape")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "MainScreen"
+
+    asyncio.run(scenario())
+
+
+def test_tui_archive_toggles(tmp_path):
+    async def scenario():
+        app = CommTrackApp(Database(tmp_path / "tui.db"), Config())
+        client = app.service.add_client("Archived client")
+        order = app.service.add_commission("Archived order", client_id=client.id)
+        project = app.service.add_ych_project("Archived YCH", slots_total=1, auto_create_slots=True)
+        app.service.update_client(client.id, archived=True)
+        app.service.archive_order(order.id)
+        app.service.archive_ych_project(project.id)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            tabs = app.screen.query_one("TabbedContent")
+
+            tabs.active = "tab-commissions"
+            await pilot.pause()
+            pane = app.screen.query_one("CommissionsPane")
+            assert pane.query_one("#commission-table", DataTable).row_count == 0
+            pane.query_one("#comm-archive", Checkbox).value = True
+            await pilot.pause()
+            assert pane.query_one("#commission-table", DataTable).row_count == 1
+
+            tabs.active = "tab-clients"
+            await pilot.pause()
+            pane = app.screen.query_one("ClientsPane")
+            assert pane.query_one("#client-table", DataTable).row_count == 0
+            pane.query_one("#client-archive", Checkbox).value = True
+            await pilot.pause()
+            assert pane.query_one("#client-table", DataTable).row_count == 1
+
+            tabs.active = "tab-ych"
+            await pilot.pause()
+            pane = app.screen.query_one("YchPane")
+            assert pane.query_one("#project-table", DataTable).row_count == 0
+            pane.query_one("#ych-archive", Checkbox).value = True
+            await pilot.pause()
+            assert pane.query_one("#project-table", DataTable).row_count == 1
+            assert pane.query_one("#slot-table", DataTable).row_count == 1
+
+    asyncio.run(scenario())
+
+
+def test_tui_settings_writes_custom_config(tmp_path):
+    async def scenario():
+        config_path = tmp_path / "config.toml"
+        config = Config()
+        config.save(config_path)
+        app = CommTrackApp(Database(tmp_path / "tui.db"), config, config_path=config_path)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            app.push_screen(SettingsFormScreen())
+            await pilot.pause()
+            app.screen.query_one("#due_days", Input).value = "7"
+            await pilot.click("#save")
+            await pilot.pause()
+            assert app.config.due_soon_days == 7
+            assert "due_soon_days = 7" in config_path.read_text(encoding="utf-8")
+
+    asyncio.run(scenario())
