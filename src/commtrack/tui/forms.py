@@ -46,7 +46,7 @@ def select_str(value, default: str = "") -> str:
     return str(value)
 
 
-class FormScreen(ModalScreen[bool]):
+class FormScreen(ModalScreen[bool | int | None]):
     BINDINGS = [Binding("escape", "cancel", "Отмена", priority=True)]
 
     def __init__(self, title: str) -> None:
@@ -100,6 +100,89 @@ class FormScreen(ModalScreen[bool]):
         self.dismiss(False)
 
 
+class NewClientScreen(FormScreen):
+    def __init__(self) -> None:
+        super().__init__("Новый заказчик")
+
+    def compose_fields(self) -> ComposeResult:
+        with Grid(classes="form-grid"):
+            yield Label("Имя")
+            yield Input(id="name", placeholder="Имя или ник")
+            yield Label("Telegram")
+            yield Input(id="telegram", placeholder="@username")
+            yield Label("Discord")
+            yield Input(id="discord", placeholder="username или ID")
+            yield Label("Заметка")
+            yield TextArea(id="notes")
+
+    def save(self) -> None:
+        name = self.query_one("#name", Input).value.strip()
+        if not name:
+            raise ValidationError("Укажите имя заказчика.")
+        telegram = self.query_one("#telegram", Input).value.strip()
+        discord = self.query_one("#discord", Input).value.strip()
+        notes = self.query_one("#notes", TextArea).text.strip()
+        contacts: list[dict[str, object]] = []
+        if telegram:
+            contacts.append({"platform": "telegram", "handle": telegram, "is_primary": True})
+        if discord:
+            contacts.append({"platform": "discord", "handle": discord, "is_primary": not telegram})
+        client = self.service.add_client(name, notes=notes, contacts=contacts)
+        self.dismiss(client.id)
+
+
+class ClientPicker(Horizontal):
+    def __init__(
+        self,
+        service: CommTrack,
+        selected_id: int | None = None,
+        *,
+        id: str | None = None,
+    ) -> None:
+        super().__init__(id=id, classes="client-picker")
+        self.service = service
+        self.selected_id = selected_id or 0
+
+    def _options(self) -> list[tuple[str, int]]:
+        options = client_options(self.service)
+        if self.selected_id and all(value != self.selected_id for _, value in options):
+            client = self.service.get_client(self.selected_id)
+            options.append((f"#{client.id} · {client.name} (архив)", client.id))
+        return options
+
+    def compose(self) -> ComposeResult:
+        yield Select(
+            self._options(),
+            id="client",
+            value=self.selected_id or 0,
+            allow_blank=False,
+        )
+        yield Button("+ Новый", id="new-client", variant="success", compact=True)
+
+    @property
+    def client_id(self) -> int | None:
+        return select_int(self.query_one("#client", Select).value)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "new-client":
+            self.app.push_screen(NewClientScreen(), self._after_create)
+
+    def _after_create(self, client_id: int | bool | None) -> None:
+        if not client_id:
+            return
+        client_id = int(client_id)
+        self.selected_id = client_id
+        options = self._options()
+        new_option = next((option for option in options if option[1] == client_id), None)
+        if new_option is not None:
+            options.remove(new_option)
+            options.insert(0, new_option)
+        select = self.query_one("#client", Select)
+        select.set_options(options)
+        select.value = client_id
+        self.notify("Заказчик создан и выбран.", title="COMMTRACK")
+
+
 class CommissionFormScreen(FormScreen):
     def __init__(self, order: Order | None = None) -> None:
         super().__init__("Изменить коммишку" if order else "Новая коммишка")
@@ -109,10 +192,6 @@ class CommissionFormScreen(FormScreen):
         order = self.order
         service = self.service
         client_id = (order.client_id if order else None) or 0
-        options = client_options(service)
-        if client_id and all(value != client_id for _, value in options):
-            client = service.get_client(client_id)
-            options.append((f"#{client.id} · {client.name} (архив)", client.id))
         status = order.status if order else "inquiry"
         currency = order.currency if order else service.config.default_currency
         price = format_money_plain(order.price_minor, order.currency) if order else ""
@@ -124,7 +203,7 @@ class CommissionFormScreen(FormScreen):
                 placeholder="Например, портрет персонажа",
             )
             yield Label("Заказчик")
-            yield Select(options, id="client", value=client_id, allow_blank=False)
+            yield ClientPicker(service, selected_id=client_id)
             yield Label("Цена")
             yield Input(price, id="price", placeholder="5000 или 5000,50")
             yield Label("Валюта")
@@ -282,10 +361,6 @@ class YchSlotFormScreen(FormScreen):
         service = self.service
         project = service.get_ych_project(order.ych_project_id if order else self.project_id)
         client_id = (order.client_id if order else None) or 0
-        options = client_options(service)
-        if client_id and all(value != client_id for _, value in options):
-            client = service.get_client(client_id)
-            options.append((f"#{client.id} · {client.name} (архив)", client.id))
         status = order.status if order else ("reserved" if client_id else "open")
         price = (
             format_money_plain(order.price_minor, order.currency)
@@ -307,7 +382,7 @@ class YchSlotFormScreen(FormScreen):
                 placeholder=f"{project.title} — слот N",
             )
             yield Label("Заказчик")
-            yield Select(options, id="client", value=client_id, allow_blank=False)
+            yield ClientPicker(service, selected_id=client_id)
             yield Label("Цена")
             yield Input(price, id="price")
             yield Label("Валюта")
@@ -751,6 +826,9 @@ class HelpScreen(ModalScreen[None]):
                 "Таблицы\n"
                 "  Enter или кнопка «Открыть» — карточка заказа/клиента\n"
                 "  В карточке доступны контакты, оплаты, смена статуса и дедлайна.\n\n"
+                "Заказчики\n"
+                "  В форме заказа и YCH-слота кнопка «+ Новый» создаёт заказчика\n"
+                "  без выхода из формы и сразу выбирает его.\n\n"
                 "Контакты\n"
                 "  Telegram открывается в браузере.\n"
                 "  Discord с числовым ID открывается в браузере, иначе username копируется.\n\n"

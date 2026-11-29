@@ -245,6 +245,20 @@ class CommTrackApp(App):
         height: 5;
     }
 
+    .client-picker {
+        height: auto;
+        align: left middle;
+    }
+
+    .client-picker Select {
+        width: 1fr;
+        margin-right: 1;
+    }
+
+    .client-picker Button {
+        min-width: 0;
+    }
+
     .deadline-editor {
         height: auto;
     }

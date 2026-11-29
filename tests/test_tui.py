@@ -257,3 +257,131 @@ def test_tui_open_slot_has_no_deadline_until_booking(tmp_path):
             assert booked.deadline_date is not None
 
     asyncio.run(scenario())
+
+
+def test_tui_quick_create_client_from_commission(tmp_path):
+    async def scenario():
+        app = CommTrackApp(Database(tmp_path / "tui.db"), Config())
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            await pilot.press("a")
+            await pilot.pause()
+            app.screen.query_one("#title", Input).value = "Quick client order"
+            await pilot.click("#new-client")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "NewClientScreen"
+            app.screen.query_one("#name", Input).value = "Bob"
+            app.screen.query_one("#telegram", Input).value = "bob_tg"
+            app.screen.query_one("#discord", Input).value = "123456789"
+            await pilot.click("#save")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "CommissionFormScreen"
+            clients = app.service.list_clients()
+            assert len(clients) == 1
+            assert clients[0].name == "Bob"
+            assert [contact.platform for contact in clients[0].contacts] == [
+                "telegram",
+                "discord",
+            ]
+            assert app.screen.query_one("#client", Select).value == clients[0].id
+            await pilot.click("#save")
+            await pilot.pause()
+            order = app.service.list_orders()[0]
+            assert order.client_id == clients[0].id
+            assert order.title == "Quick client order"
+
+    asyncio.run(scenario())
+
+
+def test_tui_quick_create_client_from_slot_books_slot(tmp_path):
+    async def scenario():
+        app = CommTrackApp(Database(tmp_path / "tui.db"), Config())
+        project = app.service.add_ych_project("YCH", slots_total=1, auto_create_slots=True)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            tabs = app.screen.query_one("TabbedContent")
+            tabs.active = "tab-ych"
+            await pilot.pause()
+            await pilot.click("#ych-add-slot")
+            await pilot.pause()
+            await pilot.click("#new-client")
+            await pilot.pause()
+            app.screen.query_one("#name", Input).value = "Carol"
+            app.screen.query_one("#telegram", Input).value = "carol_tg"
+            await pilot.click("#save")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "YchSlotFormScreen"
+            assert app.screen.query_one("#status", Select).value == "reserved"
+            editor = app.screen.query_one("#slot-deadline-editor", DeadlineEditor)
+            assert editor.display is True
+            await pilot.click("#save")
+            await pilot.pause()
+            slot = next(
+                slot for slot in app.service.list_ych_slots(project.id) if slot.status == "reserved"
+            )
+            assert slot.client_id is not None
+            assert slot.deadline_days == 14
+            assert slot.deadline_date is not None
+
+    asyncio.run(scenario())
+
+
+def test_tui_quick_create_client_cancel_and_validation(tmp_path):
+    async def scenario():
+        app = CommTrackApp(Database(tmp_path / "tui.db"), Config())
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            await pilot.press("a")
+            await pilot.pause()
+            app.screen.query_one("#title", Input).value = "Keep me"
+            await pilot.click("#new-client")
+            await pilot.pause()
+            await pilot.click("#save")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "NewClientScreen"
+            assert app.service.list_clients() == []
+            await pilot.click("#cancel")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "CommissionFormScreen"
+            assert app.screen.query_one("#title", Input).value == "Keep me"
+            assert app.service.list_clients() == []
+
+    asyncio.run(scenario())
+
+
+def test_tui_quick_create_client_keeps_slot_deadline(tmp_path):
+    async def scenario():
+        app = CommTrackApp(Database(tmp_path / "tui.db"), Config())
+        first = app.service.add_client("Alice")
+        project = app.service.add_ych_project("YCH", slots_total=1, auto_create_slots=True)
+        slot = app.service.list_ych_slots(project.id)[0]
+        slot = app.service.update_order(
+            slot.id,
+            client_id=first.id,
+            status="reserved",
+            deadline_days=3,
+        )
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            app.push_screen(OrderDetailScreen(app.service, slot.id))
+            await pilot.pause()
+            await pilot.click("#edit")
+            await pilot.pause()
+            await pilot.click("#new-client")
+            await pilot.pause()
+            app.screen.query_one("#name", Input).value = "Bob"
+            await pilot.click("#save")
+            await pilot.pause()
+            assert type(app.screen).__name__ == "YchSlotFormScreen"
+            assert app.screen.query_one("#status", Select).value == "reserved"
+            editor = app.screen.query_one("#slot-deadline-editor", DeadlineEditor)
+            assert editor.query_one("#deadline-preset", Select).value == "3"
+            selected = app.screen.query_one("#client", Select).value
+            assert selected != first.id
+            await pilot.click("#save")
+            await pilot.pause()
+            updated = app.service.get_order(slot.id)
+            assert updated.client_id == selected
+            assert updated.deadline_days == 3
+
+    asyncio.run(scenario())
