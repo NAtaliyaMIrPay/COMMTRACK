@@ -12,6 +12,7 @@ from commtrack.formatting import (
     rich_money,
     rich_status,
 )
+from commtrack.i18n import plural_days, tr
 from commtrack.models import EarningsRow, Order, YchProject
 from commtrack.services import CommTrack
 from commtrack.tui.details import ClientDetailScreen, OrderDetailScreen
@@ -74,9 +75,9 @@ class Pane(Widget):
             return
         action = activate_contact(self.app, contact)
         if action == "copied":
-            self.notify("Discord username скопирован.")
+            self.notify(tr("Discord username copied."))
         elif action == "failed":
-            self.notify("Не удалось открыть контакт.", severity="error")
+            self.notify(tr("Could not open the contact."), severity="error")
 
 
 class DashboardPane(Pane):
@@ -87,24 +88,24 @@ class DashboardPane(Pane):
     def compose(self) -> ComposeResult:
         yield Static(id="dash-summary", classes="summary")
         yield Static(id="dash-money", classes="money-line")
-        yield Static("Активные заказы и дедлайны", classes="section-title")
+        yield Static(tr("Active orders and deadlines"), classes="section-title")
         yield ClickableDataTable(id="dash-table", cursor_type="row", zebra_stripes=True)
         with Horizontal(classes="toolbar"):
-            yield Button("+ Коммишка", id="dash-add-commission", variant="primary")
+            yield Button(tr("+ Commission"), id="dash-add-commission", variant="primary")
             yield Button("+ YCH", id="dash-add-ych", variant="success")
-            yield Button("Обновить", id="dash-refresh")
-            yield Button("Экспорт", id="dash-export")
-            yield Button("Настройки", id="dash-settings")
+            yield Button(tr("Refresh"), id="dash-refresh")
+            yield Button(tr("Export"), id="dash-export")
+            yield Button(tr("Settings"), id="dash-settings")
 
     def on_mount(self) -> None:
         table = self.query_one("#dash-table", DataTable)
         table.add_column("ID", width=4)
-        table.add_column("Тип", width=7)
-        table.add_column("Название")
-        table.add_column("Заказчик", width=12)
-        table.add_column("Дедлайн", width=18)
-        table.add_column("Статус", width=14)
-        table.add_column("Остаток", width=10)
+        table.add_column(tr("Type"), width=7)
+        table.add_column(tr("Title"))
+        table.add_column(tr("Client"), width=12)
+        table.add_column(tr("Deadline"), width=18)
+        table.add_column(tr("Status"), width=14)
+        table.add_column(tr("Remaining"), width=10)
         self.refresh_data()
 
     def refresh_data(self) -> None:
@@ -113,15 +114,21 @@ class DashboardPane(Pane):
         self.orders = [order for order in service.list_orders() if order.is_active]
         orders = self.orders
         summary = Text()
-        summary.append(f"Активных заказов: {dashboard.active_count}", style="bold")
-        summary.append(f"   Свободных YCH-слотов: {dashboard.open_slots}", style="cyan")
+        summary.append(tr("Active orders: {count}", count=dashboard.active_count), style="bold")
+        summary.append(tr("   Open YCH slots: {count}", count=dashboard.open_slots), style="cyan")
         if dashboard.overdue:
-            summary.append(f"   Просрочено: {len(dashboard.overdue)}", style="bold red")
+            summary.append(
+                tr("   Overdue: {count}", count=len(dashboard.overdue)), style="bold red"
+            )
         if dashboard.today:
-            summary.append(f"   Сегодня: {len(dashboard.today)}", style="bold yellow")
+            summary.append(tr("   Today: {count}", count=len(dashboard.today)), style="bold yellow")
         if dashboard.soon:
             summary.append(
-                f"   Ближайшие {dashboard.due_soon_days} дн.: {len(dashboard.soon)}",
+                tr(
+                    "   Upcoming {days}: {count}",
+                    days=plural_days(dashboard.due_soon_days),
+                    count=len(dashboard.soon),
+                ),
                 style="yellow",
             )
         self.query_one("#dash-summary", Static).update(summary)
@@ -129,16 +136,16 @@ class DashboardPane(Pane):
         for item in dashboard.totals:
             line = Text()
             line.append(item.currency, style="bold")
-            line.append("  ожидается ")
+            line.append(tr("  expected "))
             line.append(format_money(item.expected_minor, item.currency))
-            line.append("  получено ")
+            line.append(tr("  received "))
             line.append(format_money(item.received_minor, item.currency))
-            line.append("  остаток ")
+            line.append(tr("  remaining "))
             line.append(format_money(item.outstanding_minor, item.currency), style="bold")
             money_lines.append(line)
         if dashboard.month_received:
             line = Text()
-            line.append(f"Получено в {dashboard.month}: ", style="dim")
+            line.append(tr("Received in {month}: ", month=dashboard.month), style="dim")
             line.append(
                 " · ".join(
                     format_money(item.received_minor, item.currency)
@@ -147,7 +154,7 @@ class DashboardPane(Pane):
             )
             money_lines.append(line)
         self.query_one("#dash-money", Static).update(
-            Text("\n").join(money_lines) if money_lines else Text("Денег пока нет.", style="dim")
+            Text("\n").join(money_lines) if money_lines else Text(tr("No money yet."), style="dim")
         )
         table = self.query_one("#dash-table", DataTable)
         table.clear()
@@ -155,7 +162,7 @@ class DashboardPane(Pane):
             table.add_row(
                 str(order.id),
                 order.kind_label,
-                order.title + (" (архив)" if order.archived else ""),
+                order.title + (tr(" (archived)") if order.archived else ""),
                 order.client_name or "—",
                 rich_deadline(order, service.config.due_soon_days),
                 rich_status(order),
@@ -203,33 +210,33 @@ class CommissionsPane(Pane):
 
     def compose(self) -> ComposeResult:
         with Horizontal(classes="toolbar"):
-            yield Input(placeholder="Поиск по названию/заказчику, Enter", id="comm-search")
+            yield Input(placeholder=tr("Search by title/client, Enter"), id="comm-search")
             yield Select(
-                [("Все статусы", "")] + status_options("commission"),
+                [(tr("All statuses"), "")] + status_options("commission"),
                 id="comm-filter-status",
                 value="",
                 allow_blank=False,
             )
-            yield Button("Добавить", id="comm-add", variant="primary")
-            yield Button("Открыть", id="comm-open")
-            yield Button("Обновить", id="comm-refresh")
+            yield Button(tr("Add"), id="comm-add", variant="primary")
+            yield Button(tr("Open"), id="comm-open")
+            yield Button(tr("Refresh"), id="comm-refresh")
         with Horizontal(classes="toolbar secondary"):
-            yield Checkbox("Показывать архив", id="comm-archive", compact=True)
+            yield Checkbox(tr("Show archived"), id="comm-archive", compact=True)
         yield ClickableDataTable(id="commission-table", cursor_type="row", zebra_stripes=True)
 
     def on_mount(self) -> None:
         table = self.query_one("#commission-table", DataTable)
         table.add_column("ID", width=4)
-        table.add_column("Название")
-        table.add_column("Заказчик", width=8)
-        table.add_column("Дедлайн", width=16)
-        table.add_column("Статус", width=12)
+        table.add_column(tr("Title"))
+        table.add_column(tr("Client"), width=8)
+        table.add_column(tr("Deadline"), width=16)
+        table.add_column(tr("Status"), width=12)
         self.comm_tg_column = len(table.ordered_columns)
         table.add_column("TG", width=4)
         self.comm_ds_column = len(table.ordered_columns)
         table.add_column("DS", width=4)
-        table.add_column("Оплачено", width=8)
-        table.add_column("Остаток", width=8)
+        table.add_column(tr("Paid"), width=8)
+        table.add_column(tr("Remaining"), width=8)
         self.refresh_data()
 
     def refresh_data(self) -> None:
@@ -314,7 +321,7 @@ class CommissionsPane(Pane):
             if order:
                 self.open_order(order.id)
             else:
-                self.notify("Выберите заказ в таблице.", severity="warning")
+                self.notify(tr("Select an order in the table."), severity="warning")
         elif button_id == "comm-refresh":
             self.app.refresh_all()  # type: ignore[attr-defined]
 
@@ -331,37 +338,37 @@ class YchPane(Pane):
 
     def compose(self) -> ComposeResult:
         with Horizontal(classes="toolbar"):
-            yield Button("+ Проект", id="ych-add-project", variant="primary")
-            yield Button("+ Слот", id="ych-add-slot", variant="success")
-            yield Button("Изменить проект", id="ych-edit-project")
-            yield Button("Архив проекта", id="ych-archive-project")
-            yield Button("Обновить", id="ych-refresh")
+            yield Button(tr("+ Project"), id="ych-add-project", variant="primary")
+            yield Button(tr("+ Slot"), id="ych-add-slot", variant="success")
+            yield Button(tr("Edit project"), id="ych-edit-project")
+            yield Button(tr("Archive project"), id="ych-archive-project")
+            yield Button(tr("Refresh"), id="ych-refresh")
         with Horizontal(classes="toolbar secondary"):
-            yield Checkbox("Показывать архив", id="ych-archive", compact=True)
-        yield Static("YCH-проекты", classes="section-title")
+            yield Checkbox(tr("Show archived"), id="ych-archive", compact=True)
+        yield Static(tr("YCH projects"), classes="section-title")
         yield ClickableDataTable(id="project-table", cursor_type="row", zebra_stripes=True)
         yield Static(id="ych-project-summary", classes="money-line")
-        yield Static("Слоты выбранного проекта", classes="section-title")
+        yield Static(tr("Selected project slots"), classes="section-title")
         yield ClickableDataTable(id="slot-table", cursor_type="row", zebra_stripes=True)
 
     def on_mount(self) -> None:
         project_table = self.query_one("#project-table", DataTable)
         project_table.add_column("ID", width=4)
-        project_table.add_column("Проект")
-        project_table.add_column("Статус", width=12)
-        project_table.add_column("Слоты", width=6)
-        project_table.add_column("Остаток", width=10)
+        project_table.add_column(tr("Project"))
+        project_table.add_column(tr("Status"), width=12)
+        project_table.add_column(tr("Slots"), width=6)
+        project_table.add_column(tr("Remaining"), width=10)
         slot_table = self.query_one("#slot-table", DataTable)
         slot_table.add_column("ID", width=4)
         slot_table.add_column("#", width=4)
-        slot_table.add_column("Заказчик", width=10)
-        slot_table.add_column("Дедлайн", width=16)
-        slot_table.add_column("Статус", width=12)
+        slot_table.add_column(tr("Client"), width=10)
+        slot_table.add_column(tr("Deadline"), width=16)
+        slot_table.add_column(tr("Status"), width=12)
         self.slot_tg_column = len(slot_table.ordered_columns)
         slot_table.add_column("TG", width=4)
         self.slot_ds_column = len(slot_table.ordered_columns)
         slot_table.add_column("DS", width=4)
-        slot_table.add_column("Остаток", width=10)
+        slot_table.add_column(tr("Remaining"), width=10)
         self.refresh_data()
 
     def refresh_data(self) -> None:
@@ -387,19 +394,22 @@ class YchPane(Pane):
         selected = self._selected_project()
         archive_button = self.query_one("#ych-archive-project", Button)
         archive_button.label = (
-            "Вернуть проект"
+            tr("Restore project")
             if selected is not None and selected.status == "archived"
-            else "Архив проекта"
+            else tr("Archive project")
         )
         summary = self.query_one("#ych-project-summary", Static)
         if selected is None:
-            summary.update("Проект не выбран.")
+            summary.update(tr("No project selected."))
         else:
             summary.update(
-                f"{selected.title} · ожидается "
-                f"{format_money(selected.expected_minor, selected.currency)} · "
-                f"получено {format_money(selected.paid_minor, selected.currency)} · "
-                f"остаток {format_money(selected.outstanding_minor, selected.currency)}"
+                tr(
+                    "{title} · expected {expected} · received {received} · remaining {remaining}",
+                    title=selected.title,
+                    expected=format_money(selected.expected_minor, selected.currency),
+                    received=format_money(selected.paid_minor, selected.currency),
+                    remaining=format_money(selected.outstanding_minor, selected.currency),
+                )
             )
         slot_table = self.query_one("#slot-table", DataTable)
         slot_table.clear()
@@ -476,7 +486,7 @@ class YchPane(Pane):
             self.app.push_screen(YchProjectFormScreen(), self.after_change)
         elif button_id == "ych-add-slot":
             if self.selected_project_id is None:
-                self.notify("Сначала выберите YCH-проект.", severity="warning")
+                self.notify(tr("Select a project first."), severity="warning")
                 return
             self.app.push_screen(YchSlotFormScreen(self.selected_project_id), self.after_change)
         elif button_id == "ych-edit-project":
@@ -484,18 +494,20 @@ class YchPane(Pane):
             if project:
                 self.app.push_screen(YchProjectFormScreen(project), self.after_change)
             else:
-                self.notify("Выберите YCH-проект.", severity="warning")
+                self.notify(tr("Select a project."), severity="warning")
         elif button_id == "ych-archive-project":
             project = self._selected_project()
             if project is None:
-                self.notify("Выберите YCH-проект.", severity="warning")
+                self.notify(tr("Select a project."), severity="warning")
             elif project.status == "archived":
                 self.service.update_ych_project(project.id, status="open")
                 self.refresh_data()
                 self.app.refresh_all()  # type: ignore[attr-defined]
             else:
                 self.app.push_screen(
-                    ConfirmScreen(f"Архивировать проект {project.title}?", "Архивировать"),
+                    ConfirmScreen(
+                        tr("Archive project {title}?", title=project.title), tr("Archive")
+                    ),
                     self._archive_project,
                 )
         elif button_id == "ych-refresh":
@@ -520,34 +532,34 @@ class ClientsPane(Pane):
 
     def compose(self) -> ComposeResult:
         with Horizontal(classes="toolbar"):
-            yield Input(placeholder="Поиск по имени, Enter", id="client-search")
-            yield Button("+ Заказчик", id="client-add", variant="primary")
-            yield Button("Открыть", id="client-open")
-            yield Button("+ Контакт", id="client-contact-add", variant="success")
-            yield Button("Обновить", id="client-refresh")
+            yield Input(placeholder=tr("Search by name, Enter"), id="client-search")
+            yield Button(tr("+ Client"), id="client-add", variant="primary")
+            yield Button(tr("Open"), id="client-open")
+            yield Button(tr("+ Contact"), id="client-contact-add", variant="success")
+            yield Button(tr("Refresh"), id="client-refresh")
         with Horizontal(classes="toolbar secondary"):
-            yield Checkbox("Показывать архив", id="client-archive", compact=True)
-        yield Static("Заказчики", classes="section-title")
+            yield Checkbox(tr("Show archived"), id="client-archive", compact=True)
+        yield Static(tr("Clients"), classes="section-title")
         yield ClickableDataTable(id="client-table", cursor_type="row", zebra_stripes=True)
-        yield Static("Контакты выбранного заказчика", classes="section-title")
+        yield Static(tr("Selected client contacts"), classes="section-title")
         yield ClickableDataTable(id="contact-table", cursor_type="row", zebra_stripes=True)
 
     def on_mount(self) -> None:
         client_table = self.query_one("#client-table", DataTable)
         client_table.add_column("ID", width=4)
-        client_table.add_column("Имя")
+        client_table.add_column(tr("Name"))
         self.client_tg_column = len(client_table.ordered_columns)
         client_table.add_column("TG", width=4)
         self.client_ds_column = len(client_table.ordered_columns)
         client_table.add_column("DS", width=4)
-        client_table.add_column("Контакты")
-        client_table.add_column("Заметки")
+        client_table.add_column(tr("Contacts"))
+        client_table.add_column(tr("Notes"))
         contact_table = self.query_one("#contact-table", DataTable)
         contact_table.add_column("ID", width=5)
-        contact_table.add_column("Платформа", width=12)
-        contact_table.add_column("Контакт", width=28)
-        contact_table.add_column("Основной", width=10)
-        contact_table.add_column("Заметка")
+        contact_table.add_column(tr("Platform"), width=12)
+        contact_table.add_column(tr("Contact"), width=28)
+        contact_table.add_column(tr("Primary"), width=10)
+        contact_table.add_column(tr("Note"))
         self.refresh_data()
 
     def refresh_data(self) -> None:
@@ -563,7 +575,7 @@ class ClientsPane(Pane):
             contacts = ", ".join(contact.platform_label for contact in client.contacts) or "—"
             client_table.add_row(
                 str(client.id),
-                client.name + (" (архив)" if client.archived else ""),
+                client.name + (tr(" (archived)") if client.archived else ""),
                 contact_pill(client.contact_for("telegram"), "telegram"),
                 contact_pill(client.contact_for("discord"), "discord"),
                 contacts,
@@ -589,7 +601,7 @@ class ClientsPane(Pane):
                 str(contact.id),
                 contact.platform_label,
                 contact.display,
-                "да" if contact.is_primary else "",
+                tr("yes") if contact.is_primary else "",
                 contact.note or "—",
                 key=str(contact.id),
             )
@@ -625,7 +637,7 @@ class ClientsPane(Pane):
             contact = next((item for item in self.contacts if item.id == contact_id), None)
             if contact:
                 if not open_contact(self.app, contact):
-                    self.notify("Не удалось открыть контакт.", severity="error")
+                    self.notify(tr("Could not open the contact."), severity="error")
 
     def on_table_row_clicked(self, event: TableRowClicked) -> None:
         if event.data_table.id == "client-table":
@@ -643,7 +655,7 @@ class ClientsPane(Pane):
             index = event.row_index
             if 0 <= index < len(self.contacts):
                 if not open_contact(self.app, self.contacts[index]):
-                    self.notify("Не удалось открыть контакт.", severity="error")
+                    self.notify(tr("Could not open the contact."), severity="error")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button_id = event.button.id or ""
@@ -657,10 +669,10 @@ class ClientsPane(Pane):
                     lambda _: self.refresh_data(),
                 )
             else:
-                self.notify("Выберите заказчика.", severity="warning")
+                self.notify(tr("Select a client."), severity="warning")
         elif button_id == "client-contact-add":
             if self.selected_client_id is None:
-                self.notify("Сначала выберите заказчика.", severity="warning")
+                self.notify(tr("Select a client first."), severity="warning")
                 return
             self.app.push_screen(ContactFormScreen(self.selected_client_id), self.after_change)
         elif button_id == "client-refresh":
@@ -679,35 +691,35 @@ class EarningsPane(Pane):
         with Horizontal(classes="toolbar"):
             yield Input(current_month(), id="earn-month", placeholder="YYYY-MM")
             yield Select(
-                [("Все типы", ""), ("Коммишки", "commission"), ("YCH", "ych")],
+                [(tr("All types"), ""), (tr("Commissions"), "commission"), ("YCH", "ych")],
                 id="earn-kind",
                 value="",
                 allow_blank=False,
             )
-            yield Input(placeholder="Валюта", id="earn-currency")
-            yield Button("Показать", id="earn-apply", variant="primary")
-            yield Button("Экспорт", id="earn-export")
-            yield Button("Бэкап", id="earn-backup", variant="success")
-        yield Static("Заработок", classes="section-title")
+            yield Input(placeholder=tr("Currency"), id="earn-currency")
+            yield Button(tr("Show"), id="earn-apply", variant="primary")
+            yield Button(tr("Export"), id="earn-export")
+            yield Button(tr("Backup"), id="earn-backup", variant="success")
+        yield Static(tr("Earnings"), classes="section-title")
         yield ClickableDataTable(id="earnings-table", cursor_type="row", zebra_stripes=True)
-        yield Static("Оплаты за период", classes="section-title")
+        yield Static(tr("Payments for the period"), classes="section-title")
         yield ClickableDataTable(id="earnings-payments", cursor_type="row", zebra_stripes=True)
 
     def on_mount(self) -> None:
         earnings_table = self.query_one("#earnings-table", DataTable)
-        earnings_table.add_column("Валюта", width=8)
-        earnings_table.add_column("Тип", width=10)
-        earnings_table.add_column("Ожидается", width=12)
-        earnings_table.add_column("Получено", width=12)
-        earnings_table.add_column("Остаток", width=12)
-        earnings_table.add_column("Заказы", width=14)
+        earnings_table.add_column(tr("Currency"), width=8)
+        earnings_table.add_column(tr("Type"), width=10)
+        earnings_table.add_column(tr("Expected"), width=12)
+        earnings_table.add_column(tr("Received"), width=12)
+        earnings_table.add_column(tr("Remaining"), width=12)
+        earnings_table.add_column(tr("Orders"), width=14)
         payments_table = self.query_one("#earnings-payments", DataTable)
         payments_table.add_column("ID", width=5)
-        payments_table.add_column("Заказ", width=8)
-        payments_table.add_column("Дата", width=12)
-        payments_table.add_column("Сумма", width=16)
-        payments_table.add_column("Способ", width=16)
-        payments_table.add_column("Заметка")
+        payments_table.add_column(tr("Order"), width=8)
+        payments_table.add_column(tr("Date"), width=12)
+        payments_table.add_column(tr("Amount"), width=16)
+        payments_table.add_column(tr("Method"), width=16)
+        payments_table.add_column(tr("Note"))
         self.refresh_data()
 
     def refresh_data(self) -> None:
@@ -732,11 +744,11 @@ class EarningsPane(Pane):
         for row in report.rows:
             table.add_row(
                 row.currency,
-                "YCH" if row.kind == "ych" else "Коммишка",
+                "YCH" if row.kind == "ych" else tr("Commission"),
                 format_money(row.expected_minor, row.currency),
                 format_money(row.received_minor, row.currency),
                 format_money(row.outstanding_minor, row.currency),
-                f"{row.orders_count} ({row.paid_orders} оплачено)",
+                tr("{orders} ({paid} paid)", orders=row.orders_count, paid=row.paid_orders),
             )
         payments_table = self.query_one("#earnings-payments", DataTable)
         payments_table.clear()
@@ -768,7 +780,7 @@ class EarningsPane(Pane):
         elif button_id == "earn-backup":
             try:
                 path = self.service.backup()
-                self.notify(f"Резервная копия: {path}")
+                self.notify(tr("Backup: {path}", path=path))
             except Exception as exc:
                 self.notify(str(exc), severity="error")
 

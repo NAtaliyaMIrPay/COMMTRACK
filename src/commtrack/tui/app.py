@@ -8,6 +8,7 @@ from textual.widgets import Footer, Header, TabbedContent, TabPane
 
 from commtrack.config import Config, default_config_path
 from commtrack.db import Database
+from commtrack.i18n import plural_days, resolve_locale, set_locale, tr
 from commtrack.services import CommTrack
 from commtrack.tui.forms import (
     ExportFormScreen,
@@ -25,26 +26,26 @@ from commtrack.tui.panes import (
 
 class MainScreen(Screen):
     BINDINGS = [
-        ("a", "add", "Добавить"),
-        ("r", "refresh", "Обновить"),
-        ("?", "help", "Помощь"),
-        ("ctrl+s", "settings", "Настройки"),
-        ("ctrl+e", "export", "Экспорт"),
-        ("q", "quit", "Выход"),
+        ("a", "add", tr("Add")),
+        ("r", "refresh", tr("Refresh")),
+        ("?", "help", tr("Help")),
+        ("ctrl+s", "settings", tr("Settings")),
+        ("ctrl+e", "export", tr("Export")),
+        ("q", "quit", tr("Quit")),
     ]
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
         with TabbedContent(initial="tab-dashboard", id="tabs"):
-            with TabPane("Дашборд", id="tab-dashboard"):
+            with TabPane(tr("Dashboard"), id="tab-dashboard"):
                 yield DashboardPane(classes="pane")
-            with TabPane("Коммишки", id="tab-commissions"):
+            with TabPane(tr("Commissions"), id="tab-commissions"):
                 yield CommissionsPane(classes="pane")
             with TabPane("YCH", id="tab-ych"):
                 yield YchPane(classes="pane")
-            with TabPane("Заказчики", id="tab-clients"):
+            with TabPane(tr("Clients"), id="tab-clients"):
                 yield ClientsPane(classes="pane")
-            with TabPane("Заработок", id="tab-earnings"):
+            with TabPane(tr("Earnings"), id="tab-earnings"):
                 yield EarningsPane(classes="pane")
         yield Footer()
 
@@ -55,21 +56,28 @@ class MainScreen(Screen):
             dashboard = app.service.dashboard()
             if dashboard.overdue:
                 app.notify(
-                    f"Просрочено заказов: {len(dashboard.overdue)}. Нажмите r для обновления.",
+                    tr(
+                        "Overdue orders: {count}. Press r to refresh.",
+                        count=len(dashboard.overdue),
+                    ),
                     title="COMMTRACK",
                     severity="error",
                     timeout=8,
                 )
             elif dashboard.today:
                 app.notify(
-                    f"Дедлайн сегодня: {len(dashboard.today)}.",
+                    tr("Due today: {count}.", count=len(dashboard.today)),
                     title="COMMTRACK",
                     severity="warning",
                     timeout=8,
                 )
             elif dashboard.soon:
                 app.notify(
-                    f"Ближайшие {dashboard.due_soon_days} дн.: {len(dashboard.soon)}.",
+                    tr(
+                        "Upcoming {days}: {count}.",
+                        days=plural_days(dashboard.due_soon_days),
+                        count=len(dashboard.soon),
+                    ),
                     title="COMMTRACK",
                     timeout=6,
                 )
@@ -99,7 +107,7 @@ class MainScreen(Screen):
 
     def action_refresh(self) -> None:
         self.refresh_all()
-        self.app.notify("Данные обновлены.")
+        self.app.notify(tr("Data refreshed."))
 
     def action_help(self) -> None:
         self.app.push_screen(HelpScreen())
@@ -116,7 +124,7 @@ class MainScreen(Screen):
     def _after_form(self, result: bool | None) -> None:
         if result:
             self.refresh_all()
-            self.app.notify("Готово.")
+            self.app.notify(tr("Done."))
 
 
 class CommTrackApp(App):
@@ -354,16 +362,17 @@ class CommTrackApp(App):
     }
     """
 
-    BINDINGS = [("ctrl+q", "quit", "Выход")]
+    BINDINGS = [("ctrl+q", "quit", tr("Quit"))]
 
     def __init__(self, db: Database, config: Config, config_path: Path | None = None) -> None:
+        set_locale(resolve_locale(config.language))
         super().__init__()
         self.db = db
         self.config = config
         self.config_path = config_path or default_config_path()
         self.service = CommTrack(db, config)
         self.title = "COMMTRACK"
-        self.sub_title = "Коммишки · YCH · Дедлайны · Заработок"
+        self.sub_title = tr("Commissions · YCH · Deadlines · Earnings")
 
     def on_mount(self) -> None:
         themes = self.available_themes

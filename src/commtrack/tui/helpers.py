@@ -3,6 +3,7 @@ from __future__ import annotations
 from textual.app import App
 
 from commtrack.formatting import format_deadline
+from commtrack.i18n import tr
 from commtrack.models import (
     PAYMENT_METHOD_LABELS,
     PAYMENT_METHODS,
@@ -19,7 +20,7 @@ from commtrack.validation import ValidationError, format_money, validate_contact
 def client_options(service: CommTrack, include_none: bool = True) -> list[tuple[str, int]]:
     options: list[tuple[str, int]] = []
     if include_none:
-        options.append(("— без заказчика —", 0))
+        options.append((tr("No client"), 0))
     options.extend(
         (f"#{client.id} · {client.name}", client.id)
         for client in service.list_clients(include_archived=False)
@@ -34,7 +35,7 @@ def status_options(kind: str) -> list[tuple[str, str]]:
 
 
 def method_options() -> list[tuple[str, str]]:
-    return [(PAYMENT_METHOD_LABELS[method], method) for method in PAYMENT_METHODS]
+    return [(tr(PAYMENT_METHOD_LABELS[method]), method) for method in PAYMENT_METHODS]
 
 
 def platform_options() -> list[tuple[str, str]]:
@@ -42,7 +43,7 @@ def platform_options() -> list[tuple[str, str]]:
 
 
 def project_status_options() -> list[tuple[str, str]]:
-    return [(PROJECT_STATUS_LABELS[status], status) for status in PROJECT_STATUSES]
+    return [(tr(PROJECT_STATUS_LABELS[status]), status) for status in PROJECT_STATUSES]
 
 
 def deadline_display(order: Order) -> str:

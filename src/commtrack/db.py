@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 from commtrack.config import backups_dir, data_dir, default_db_path
+from commtrack.i18n import tr
 
 SCHEMA_VERSION = 2
 
@@ -141,7 +142,10 @@ class Database:
             version = int(conn.execute("PRAGMA user_version").fetchone()[0])
             if version > SCHEMA_VERSION:
                 raise RuntimeError(
-                    f"База создана более новой версией COMMTRACK (schema {version})."
+                    tr(
+                        "The database was created by a newer COMMTRACK version (schema {version}).",
+                        version=version,
+                    )
                 )
             if version < 1:
                 conn.executescript(SCHEMA_V1)

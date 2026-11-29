@@ -23,6 +23,7 @@ A local terminal utility for tracking art commissions, YCH orders, deadlines, cl
 - Dashboard, search, filters, and statistics by month and order type.
 - JSON/CSV export and SQLite backups.
 - Optional `notify-send` notifications for cron/systemd.
+- English and Russian TUI; the CLI is currently English-only. Language can be auto-detected or set explicitly.
 
 ## Installation
 
@@ -43,10 +44,10 @@ pipx install --editable .
 commtrack init
 ```
 
-`init` creates the database and config. Defaults: RUB, a 3-day upcoming deadline horizon, and a 14-day default term.
+`init` creates the database and config. Defaults: RUB, a 3-day upcoming deadline horizon, a 14-day default term, and auto language detection.
 
 ```bash
-commtrack init --currency USD --due-days 5 --default-deadline-days 10
+commtrack init --currency USD --due-days 5 --default-deadline-days 10 --language en
 ```
 
 ## Running
@@ -63,11 +64,14 @@ Data:
 - config: `~/.config/commtrack/config.toml`
 - backups: `~/.local/share/commtrack/backups/`
 
-Paths can be overridden with `--db` and `--config`, as well as the `COMMTRACK_DB`, `COMMTRACK_CONFIG`, `COMMTRACK_DATA_DIR`, and `COMMTRACK_CONFIG_DIR` environment variables.
+Paths can be overridden with `--db` and `--config`, as well as the `COMMTRACK_DB`, `COMMTRACK_CONFIG`, `COMMTRACK_DATA_DIR`, and `COMMTRACK_CONFIG_DIR` environment variables. Use `COMMTRACK_LANG=en` or `COMMTRACK_LANG=ru` to override the interface language.
 
 ## TUI
 
-> The current TUI is in Russian; an English localization is planned.
+The TUI is available in English and Russian; the CLI is currently English-only.
+The TUI language is selected with `language = "auto"`, `"en"`, or `"ru"` in the
+config, with the `COMMTRACK_LANG` environment variable, or in Settings. `auto` follows the system locale; changing
+the language in Settings takes effect after restart.
 
 Sections: **Dashboard**, **Commissions**, **YCH**, **Clients**, **Earnings**.
 
@@ -176,6 +180,7 @@ Structure:
 src/commtrack/
 ├── cli.py          # Typer CLI
 ├── db.py           # SQLite and migrations
+├── i18n.py         # English/Russian UI strings
 ├── models.py       # domain models
 ├── services.py     # business logic shared by CLI and TUI
 ├── validation.py   # money, dates, terms, contacts

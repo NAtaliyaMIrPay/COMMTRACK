@@ -6,15 +6,16 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from urllib.parse import quote, urlparse
 
 from commtrack.config import normalize_currency
+from commtrack.i18n import get_locale, plural_days, tr
 
 DEADLINE_PRESETS: tuple[tuple[str, int], ...] = (
-    ("1 день", 1),
-    ("3 дня", 3),
-    ("7 дней", 7),
-    ("14 дней", 14),
-    ("30 дней", 30),
-    ("60 дней", 60),
-    ("90 дней", 90),
+    ("1 day", 1),
+    ("3 days", 3),
+    ("7 days", 7),
+    ("14 days", 14),
+    ("30 days", 30),
+    ("60 days", 60),
+    ("90 days", 90),
 )
 
 CURRENCY_EXPONENTS: dict[str, int] = {
@@ -45,7 +46,7 @@ CURRENCY_EXPONENTS: dict[str, int] = {
 
 
 class ValidationError(ValueError):
-    """Пользовательская ошибка валидации."""
+    """User-facing validation error."""
 
 
 def currency_exponent(currency: str) -> int:
@@ -61,12 +62,12 @@ def parse_money(value: str | int | float | Decimal, currency: str) -> int:
         value = str(value)
     text = str(value).strip()
     if not text:
-        raise ValidationError("Сумма не указана.")
+        raise ValidationError(tr("Amount is required."))
     for token in (currency, "₽", "$", "€", "£", "¥", "руб.", "руб", "р."):
         text = text.replace(token, " ")
     text = text.replace("\u00a0", " ").replace("\u202f", " ").replace(" ", "")
     if not text:
-        raise ValidationError("Сумма не указана.")
+        raise ValidationError(tr("Amount is required."))
     if "," in text and "." in text:
         if text.rfind(",") > text.rfind("."):
             text = text.replace(".", "").replace(",", ".")
@@ -77,14 +78,14 @@ def parse_money(value: str | int | float | Decimal, currency: str) -> int:
     try:
         amount = Decimal(text)
     except InvalidOperation as exc:
-        raise ValidationError(f"Не удалось разобрать сумму: {value!r}") from exc
+        raise ValidationError(tr("Could not parse amount: {value!r}", value=value)) from exc
     if amount < 0:
-        raise ValidationError("Сумма не может быть отрицательной.")
+        raise ValidationError(tr("Amount cannot be negative."))
     quantum = Decimal(1).scaleb(-exponent)
     try:
         amount = amount.quantize(quantum, rounding=ROUND_HALF_UP)
     except InvalidOperation as exc:
-        raise ValidationError(f"Не удалось разобрать сумму: {value!r}") from exc
+        raise ValidationError(tr("Could not parse amount: {value!r}", value=value)) from exc
     return int(amount.scaleb(exponent))
 
 
@@ -93,7 +94,8 @@ def format_money(minor: int | None, currency: str) -> str:
     exponent = currency_exponent(currency)
     value = Decimal(int(minor or 0)).scaleb(-exponent)
     rendered = f"{value:,.{exponent}f}"
-    rendered = rendered.replace(",", "\u00a0").replace(".", ",")
+    if get_locale() == "ru":
+        rendered = rendered.replace(",", "\u00a0").replace(".", ",")
     return f"{rendered} {currency}"
 
 
@@ -107,7 +109,7 @@ def format_money_plain(minor: int | None, currency: str) -> str:
 def parse_date(value: str) -> date:
     text = value.strip()
     if not text:
-        raise ValidationError("Дата не указана.")
+        raise ValidationError(tr("Date is required."))
     lowered = text.lower()
     today = date.today()
     if lowered in {"today", "сегодня", "сейчас"}:
@@ -129,8 +131,10 @@ def parse_date(value: str) -> date:
         return datetime.fromisoformat(text).date()
     except ValueError as exc:
         raise ValidationError(
-            f"Не удалось разобрать дату: {value!r}. "
-            "Используйте YYYY-MM-DD, DD.MM.YYYY или today/+7d."
+            tr(
+                "Could not parse date: {value!r}. Use YYYY-MM-DD, DD.MM.YYYY or today/+7d.",
+                value=value,
+            )
         ) from exc
 
 
@@ -146,7 +150,7 @@ def parse_time(value: str | None) -> str | None:
             return parsed.strftime("%H:%M")
         except ValueError:
             continue
-    raise ValidationError(f"Не удалось разобрать время: {value!r}. Используйте HH:MM.")
+    raise ValidationError(tr("Could not parse time: {value!r}. Use HH:MM.", value=value))
 
 
 def parse_deadline(value: str | None, base: date | None = None) -> tuple[str | None, str | None]:
@@ -182,26 +186,19 @@ def validate_deadline_days(value: int | str | None) -> int | None:
         try:
             value = int(text)
         except ValueError as exc:
-            raise ValidationError("Срок должен быть целым числом дней.") from exc
+            raise ValidationError(tr("Term must be a whole number of days.")) from exc
     days = int(value)
     if days < 0:
-        raise ValidationError("Срок не может быть отрицательным.")
+        raise ValidationError(tr("Term cannot be negative."))
     if days > 3650:
-        raise ValidationError("Срок не может быть больше 3650 дней.")
+        raise ValidationError(tr("Term cannot exceed 3650 days."))
     return days
 
 
 def deadline_days_label(days: int | None) -> str:
     if days is None:
-        return "без срока"
-    value = abs(int(days))
-    if value % 10 == 1 and value % 100 != 11:
-        word = "день"
-    elif 2 <= value % 10 <= 4 and not 12 <= value % 100 <= 14:
-        word = "дня"
-    else:
-        word = "дней"
-    return f"{days} {word}"
+        return tr("No term")
+    return plural_days(days)
 
 
 def compute_deadline_from_created(
@@ -211,7 +208,7 @@ def compute_deadline_from_created(
 ) -> tuple[str, str | None]:
     days = validate_deadline_days(days)
     if days is None:
-        raise ValidationError("Срок не указан.")
+        raise ValidationError(tr("Term is required."))
     text = created_at.strip()
     try:
         created_date = datetime.fromisoformat(text).date()
@@ -219,7 +216,7 @@ def compute_deadline_from_created(
         try:
             created_date = date.fromisoformat(text[:10])
         except ValueError as exc:
-            raise ValidationError("Не удалось определить дату создания заказа.") from exc
+            raise ValidationError(tr("Could not determine the order creation date.")) from exc
     deadline = created_date + timedelta(days=days)
     return deadline.isoformat(), parse_time(time_value)
 
@@ -229,7 +226,7 @@ def parse_month(value: str) -> tuple[date, date]:
     try:
         parsed = datetime.strptime(text, "%Y-%m")
     except ValueError as exc:
-        raise ValidationError("Месяц должен быть в формате YYYY-MM, например 2026-11.") from exc
+        raise ValidationError(tr("Month must use YYYY-MM format, e.g. 2026-11.")) from exc
     start = parsed.date().replace(day=1)
     if start.month == 12:
         end = date(start.year + 1, 1, 1)
@@ -257,7 +254,7 @@ def parse_payment_date(value: str | None) -> str:
     try:
         return datetime.fromisoformat(text).date().isoformat()
     except ValueError as exc:
-        raise ValidationError("Дата оплаты должна быть в формате YYYY-MM-DD.") from exc
+        raise ValidationError(tr("Payment date must use YYYY-MM-DD format.")) from exc
 
 
 def deadline_datetime(date_value: str | None, time_value: str | None = None) -> datetime | None:
@@ -274,7 +271,7 @@ def format_deadline(date_value: str | None, time_value: str | None = None) -> st
     if not date_value:
         return "—"
     parsed = date.fromisoformat(date_value)
-    text = parsed.strftime("%d.%m.%Y")
+    text = parsed.strftime("%d.%m.%Y" if get_locale() == "ru" else "%Y-%m-%d")
     if time_value:
         text += f" {time_value}"
     return text
@@ -289,15 +286,15 @@ def days_until(date_value: str | None) -> int | None:
 def validate_contact(platform: str, handle: str, url: str | None = None) -> tuple[str, str | None]:
     platform = platform.strip().lower()
     if platform not in {"telegram", "discord"}:
-        raise ValidationError("Поддерживаются только Telegram и Discord.")
+        raise ValidationError(tr("Only Telegram and Discord are supported."))
     handle = handle.strip()
     if not handle:
-        raise ValidationError("Укажите username или ссылку.")
+        raise ValidationError(tr("Enter a username or URL."))
     if platform == "telegram":
         handle = handle.removeprefix("https://t.me/").removeprefix("http://t.me/")
         handle = handle.removeprefix("t.me/").removeprefix("@").strip("/")
         if not handle:
-            raise ValidationError("Укажите Telegram username.")
+            raise ValidationError(tr("Enter a Telegram username."))
         if not url:
             url = f"https://t.me/{quote(handle)}"
     else:
@@ -307,7 +304,7 @@ def validate_contact(platform: str, handle: str, url: str | None = None) -> tupl
     if url:
         parsed = urlparse(url)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValidationError("Ссылка должна начинаться с http:// или https://.")
+            raise ValidationError(tr("URL must start with http:// or https://."))
     return handle, url
 
 
@@ -320,11 +317,11 @@ def parse_params(value: str | None) -> dict[str, str]:
         if not line or line.startswith("#"):
             continue
         if "=" not in line:
-            raise ValidationError(f"Параметр должен быть в формате key=value: {line!r}")
+            raise ValidationError(tr("Parameter must use key=value format: {line!r}", line=line))
         key, raw_value = line.split("=", 1)
         key = key.strip()
         if not key:
-            raise ValidationError("Название параметра не может быть пустым.")
+            raise ValidationError(tr("Parameter name cannot be empty."))
         params[key] = raw_value.strip()
     return params
 
@@ -339,7 +336,9 @@ def validate_status(kind: str, status: str) -> str:
     status = status.strip().lower()
     if status not in allowed_statuses(kind):
         allowed = ", ".join(allowed_statuses(kind))
-        raise ValidationError(f"Недопустимый статус {status!r}. Доступны: {allowed}.")
+        raise ValidationError(
+            tr("Invalid status {status!r}. Available: {allowed}.", status=status, allowed=allowed)
+        )
     return status
 
 

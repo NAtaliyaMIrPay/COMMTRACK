@@ -4,14 +4,15 @@ from datetime import date
 
 from rich.text import Text
 
+from commtrack.i18n import plural_days, tr
 from commtrack.models import Contact, Order, status_label
 from commtrack.validation import format_deadline, format_money
 
 PAYMENT_STATE_LABELS = {
-    "unpaid": "Не оплачено",
-    "partial": "Частично",
-    "paid": "Оплачено",
-    "overpaid": "Переплата",
+    "unpaid": "Unpaid",
+    "partial": "Partial",
+    "paid": "Paid",
+    "overpaid": "Overpaid",
 }
 
 PAYMENT_STATE_STYLES = {
@@ -36,7 +37,7 @@ STATUS_STYLES = {
 
 
 def payment_state_label(state: str) -> str:
-    return PAYMENT_STATE_LABELS.get(state, state)
+    return tr(PAYMENT_STATE_LABELS.get(state, state))
 
 
 def deadline_info(order: Order, due_soon_days: int = 3) -> tuple[str, str]:
@@ -49,11 +50,11 @@ def deadline_info(order: Order, due_soon_days: int = 3) -> tuple[str, str]:
     today = date.today()
     delta = (parsed - today).days
     if delta < 0:
-        return f"{text} · просрочен", "bold red"
+        return f"{text} · {tr('overdue')}", "bold red"
     if delta == 0:
-        return f"{text} · сегодня", "bold yellow"
+        return f"{text} · {tr('today')}", "bold yellow"
     if delta <= due_soon_days:
-        return f"{text} · через {delta} дн.", "yellow"
+        return f"{text} · {tr('in {days}', days=plural_days(delta))}", "yellow"
     return text, ""
 
 
@@ -92,7 +93,7 @@ def contact_pill(contact: Contact | None, platform: str) -> Text:
 def contact_text(contact: Contact) -> str:
     if contact.url:
         return f"{contact.platform_label}: {contact.display}"
-    return f"{contact.platform_label}: {contact.display} (скопировать)"
+    return f"{contact.platform_label}: {contact.display} {tr('(copy)')}"
 
 
 def rich_contact(contact: Contact) -> Text:
@@ -113,5 +114,7 @@ def order_client_label(order: Order) -> str:
 
 def order_project_label(order: Order) -> str:
     if order.kind == "ych" and order.project_title:
-        return f"{order.project_title} · слот {order.slot_number}"
+        return tr(
+            "{project} · slot {number}", project=order.project_title, number=order.slot_number
+        )
     return "—"

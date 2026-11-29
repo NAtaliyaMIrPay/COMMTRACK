@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import asyncio
 
-from textual.widgets import Checkbox, DataTable, Input, Select
+from textual.coordinate import Coordinate
+from textual.widgets import Button, Checkbox, DataTable, Input, Select
 
 from commtrack.config import Config
 from commtrack.db import Database
@@ -218,13 +219,16 @@ def test_tui_settings_writes_custom_config(tmp_path):
             await pilot.pause()
             app.screen.query_one("#due_days", Input).value = "7"
             app.screen.query_one("#default_deadline_days", Input).value = "10"
+            app.screen.query_one("#language", Select).value = "ru"
             await pilot.click("#save")
             await pilot.pause()
             assert app.config.due_soon_days == 7
             assert app.config.default_deadline_days == 10
+            assert app.config.language == "ru"
             text = config_path.read_text(encoding="utf-8")
             assert "due_soon_days = 7" in text
             assert "default_deadline_days = 10" in text
+            assert 'language = "ru"' in text
 
     asyncio.run(scenario())
 
@@ -518,14 +522,13 @@ def test_tui_contact_pill_click_does_not_open_order(tmp_path):
 
             pane = app.screen.query_one(CommissionsPane)
             table = app.screen.query_one("#commission-table", DataTable)
-            x = (
-                table.region.x
-                + 1
-                + sum(column.width for column in table.ordered_columns[: pane.comm_tg_column])
-                + 2 * pane.comm_tg_column
+            cell = table._get_cell_region(Coordinate(0, pane.comm_tg_column))
+            await pilot.click(
+                offset=(
+                    table.region.x + cell.x + cell.width // 2,
+                    table.region.y + cell.y + 1,
+                )
             )
-            y = table.region.y + 2
-            await pilot.click(offset=(x, y))
             await pilot.pause()
             assert opened == ["https://t.me/alice"]
             assert type(app.screen).__name__ == "MainScreen"
@@ -561,3 +564,30 @@ def test_resolve_contact_url_fallback():
     assert resolve_contact_url(telegram) == "https://t.me/alice"
     assert resolve_contact_url(discord_id) == "https://discord.com/users/123456789"
     assert resolve_contact_url(discord_name) is None
+
+
+def test_tui_english_and_russian_labels(tmp_path):
+    async def scenario():
+        app = CommTrackApp(Database(tmp_path / "en.db"), Config(language="en"))
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            tabs = app.screen.query_one("TabbedContent")
+            tabs.active = "tab-commissions"
+            await pilot.pause()
+            await pilot.press("a")
+            await pilot.pause()
+            assert app.screen.query_one("#save", Button).label == "Save"
+            await pilot.press("escape")
+            await pilot.pause()
+
+        app = CommTrackApp(Database(tmp_path / "ru.db"), Config(language="ru"))
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            tabs = app.screen.query_one("TabbedContent")
+            tabs.active = "tab-commissions"
+            await pilot.pause()
+            await pilot.press("a")
+            await pilot.pause()
+            assert app.screen.query_one("#save", Button).label == "Сохранить"
+
+    asyncio.run(scenario())

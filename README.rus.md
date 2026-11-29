@@ -23,6 +23,7 @@
 - Дашборд, поиск, фильтры, статистика по месяцам и типам заказов.
 - Экспорт JSON/CSV, резервные копии SQLite.
 - Опциональные уведомления `notify-send` для cron/systemd.
+- TUI на русском и английском; CLI пока только на английском. Язык определяется автоматически или задаётся вручную.
 
 ## Установка
 
@@ -43,10 +44,10 @@ pipx install --editable .
 commtrack init
 ```
 
-`init` создаёт базу и конфиг. По умолчанию используется RUB, горизонт ближайших дедлайнов — 3 дня, срок по умолчанию — 14 дней.
+`init` создаёт базу и конфиг. По умолчанию используется RUB, горизонт ближайших дедлайнов — 3 дня, срок по умолчанию — 14 дней, язык определяется автоматически.
 
 ```bash
-commtrack init --currency USD --due-days 5 --default-deadline-days 10
+commtrack init --currency USD --due-days 5 --default-deadline-days 10 --language ru
 ```
 
 ## Запуск
@@ -63,9 +64,14 @@ commtrack --help   # список команд
 - конфиг: `~/.config/commtrack/config.toml`
 - резервные копии: `~/.local/share/commtrack/backups/`
 
-Пути можно переопределить через `--db` и `--config`, а также переменные окружения `COMMTRACK_DB`, `COMMTRACK_CONFIG`, `COMMTRACK_DATA_DIR`, `COMMTRACK_CONFIG_DIR`.
+Пути можно переопределить через `--db` и `--config`, а также переменные окружения `COMMTRACK_DB`, `COMMTRACK_CONFIG`, `COMMTRACK_DATA_DIR`, `COMMTRACK_CONFIG_DIR`. Язык интерфейса можно переопределить через `COMMTRACK_LANG=en` или `COMMTRACK_LANG=ru`.
 
 ## TUI
+
+TUI доступен на русском и английском; CLI пока только на английском.
+Язык TUI задаётся в конфиге (`language = "auto"`, `"en"` или `"ru"`),
+переменной окружения `COMMTRACK_LANG` или в настройках. `auto` следует системной локали; смена языка в настройках
+применяется после перезапуска.
 
 Разделы: **Дашборд**, **Коммишки**, **YCH**, **Заказчики**, **Заработок**.
 
@@ -174,6 +180,7 @@ systemctl --user enable --now commtrack-check.timer
 src/commtrack/
 ├── cli.py          # Typer CLI
 ├── db.py           # SQLite и миграции
+├── i18n.py         # строки интерфейса на английском и русском
 ├── models.py       # доменные модели
 ├── services.py     # бизнес-логика, общая для CLI и TUI
 ├── validation.py   # деньги, даты, сроки, контакты

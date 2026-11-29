@@ -6,11 +6,15 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from commtrack.i18n import tr
+
 APP_NAME = "commtrack"
 DEFAULT_CURRENCY = "RUB"
 DEFAULT_DUE_SOON_DAYS = 3
 DEFAULT_DEADLINE_DAYS = 14
 DEFAULT_THEME = "textual-dark"
+DEFAULT_LANGUAGE = "auto"
+SUPPORTED_LANGUAGES = ("auto", "en", "ru")
 
 _CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 
@@ -68,7 +72,12 @@ def normalize_currency(value: str | None, fallback: str = DEFAULT_CURRENCY) -> s
         return fallback
     normalized = value.strip().upper()
     if not _CURRENCY_RE.match(normalized):
-        raise ValueError(f"Некорректный код валюты: {value!r}. Ожидается, например, RUB или USD.")
+        raise ValueError(
+            tr(
+                "Invalid currency code: {value!r}. Expected e.g. RUB or USD.",
+                value=value,
+            )
+        )
     return normalized
 
 
@@ -79,6 +88,7 @@ class Config:
     default_deadline_days: int = DEFAULT_DEADLINE_DAYS
     theme: str = DEFAULT_THEME
     notifications: bool = True
+    language: str = DEFAULT_LANGUAGE
 
     @classmethod
     def load(cls, path: Path | None = None) -> Config:
@@ -109,18 +119,23 @@ class Config:
         default_deadline_days = max(0, min(default_deadline_days, 3650))
         theme = str(general.get("theme", DEFAULT_THEME)) or DEFAULT_THEME
         notifications = bool(general.get("notifications", True))
+        language = str(general.get("language", DEFAULT_LANGUAGE)).strip().lower()
+        if language not in SUPPORTED_LANGUAGES:
+            language = DEFAULT_LANGUAGE
         return cls(
             default_currency=currency,
             due_soon_days=due_soon_days,
             default_deadline_days=default_deadline_days,
             theme=theme,
             notifications=notifications,
+            language=language,
         )
 
     def save(self, path: Path | None = None) -> Path:
         path = path or default_config_path()
         _ensure_dir(path.parent, private=path.parent == config_dir())
         currency = normalize_currency(self.default_currency)
+        language = self.language if self.language in SUPPORTED_LANGUAGES else DEFAULT_LANGUAGE
         content = (
             "[general]\n"
             f'default_currency = "{currency}"\n'
@@ -128,6 +143,7 @@ class Config:
             f"default_deadline_days = {max(0, min(int(self.default_deadline_days), 3650))}\n"
             f'theme = "{self.theme}"\n'
             f"notifications = {'true' if self.notifications else 'false'}\n"
+            f'language = "{language}"\n'
         )
         path.write_text(content, encoding="utf-8")
         try:

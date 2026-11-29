@@ -8,6 +8,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Input, Select, Static
 
+from commtrack.i18n import tr
 from commtrack.validation import (
     DEADLINE_PRESETS,
     ValidationError,
@@ -19,14 +20,19 @@ from commtrack.validation import (
     validate_deadline_days,
 )
 
-MODE_OPTIONS = [
-    ("Срок от добавления", "relative"),
-    ("Точная дата", "absolute"),
-    ("Без дедлайна", "none"),
-]
-PRESET_OPTIONS = [(label, str(days)) for label, days in DEADLINE_PRESETS] + [
-    ("Свой срок", "custom")
-]
+
+def mode_options() -> list[tuple[str, str]]:
+    return [
+        (tr("Deadline from creation"), "relative"),
+        (tr("Exact date"), "absolute"),
+        (tr("No deadline"), "none"),
+    ]
+
+
+def preset_options() -> list[tuple[str, str]]:
+    return [(tr(label), str(days)) for label, days in DEADLINE_PRESETS] + [
+        (tr("Custom term"), "custom")
+    ]
 
 
 @dataclass(slots=True)
@@ -89,7 +95,7 @@ class DeadlineEditor(Vertical):
     def _preset_for_days(days: int | None) -> str:
         if days is not None:
             value = str(days)
-            if any(preset == value for _, preset in PRESET_OPTIONS[:-1]):
+            if any(days == preset_days for _, preset_days in DEADLINE_PRESETS):
                 return value
             return "custom"
         return "custom"
@@ -98,15 +104,15 @@ class DeadlineEditor(Vertical):
     def _custom_for_days(days: int | None) -> str:
         if days is None:
             return ""
-        if any(str(days) == preset for _, preset in PRESET_OPTIONS[:-1]):
+        if any(days == preset_days for _, preset_days in DEADLINE_PRESETS):
             return ""
         return str(days)
 
     def compose(self) -> ComposeResult:
-        yield Select(MODE_OPTIONS, id="deadline-mode", value=self.initial_mode, allow_blank=False)
+        yield Select(mode_options(), id="deadline-mode", value=self.initial_mode, allow_blank=False)
         with Horizontal(classes="deadline-row", id="deadline-relative-row"):
             yield Select(
-                PRESET_OPTIONS,
+                preset_options(),
                 id="deadline-preset",
                 value=self.initial_preset,
                 allow_blank=False,
@@ -115,12 +121,12 @@ class DeadlineEditor(Vertical):
                 self.initial_custom,
                 id="deadline-days",
                 type="integer",
-                placeholder="Дней",
+                placeholder=tr("Days"),
             )
             yield Input(
                 self.initial_time or "",
                 id="deadline-relative-time",
-                placeholder="Время",
+                placeholder=tr("Time"),
             )
         with Horizontal(classes="deadline-row", id="deadline-absolute-row"):
             yield Input(
@@ -223,12 +229,12 @@ class DeadlineEditor(Vertical):
         mode = self._mode()
         preview = self.query_one("#deadline-preview", Static)
         if mode == "none":
-            preview.update(Text("Без дедлайна", style="dim"))
+            preview.update(Text(tr("No deadline"), style="dim"))
             return
         if mode == "relative":
             days = self._days()
             if days is None:
-                preview.update(Text("Укажите целое число дней", style="red"))
+                preview.update(Text(tr("Enter a whole number of days"), style="red"))
                 return
             try:
                 time_value = self._relative_time()
@@ -238,11 +244,13 @@ class DeadlineEditor(Vertical):
             except ValidationError as exc:
                 preview.update(Text(str(exc), style="red"))
                 return
-            text = f"Дедлайн: {format_deadline(deadline_date, deadline_time)}"
+            text = tr("Deadline: {value}", value=format_deadline(deadline_date, deadline_time))
             if date.fromisoformat(deadline_date) < date.today():
-                preview.update(Text(f"{text} · уже в прошлом", style="red"))
+                preview.update(Text(f"{text} · {tr('already in the past')}", style="red"))
             else:
-                preview.update(Text(f"{text} · {deadline_days_label(days)} от создания"))
+                preview.update(
+                    Text(f"{text} · {tr('{days} from creation', days=deadline_days_label(days))}")
+                )
             return
         try:
             deadline_date, deadline_time = self._absolute_values()
@@ -250,11 +258,11 @@ class DeadlineEditor(Vertical):
             preview.update(Text(str(exc), style="red"))
             return
         if not deadline_date:
-            preview.update(Text("Укажите дату", style="red"))
+            preview.update(Text(tr("Enter a date"), style="red"))
             return
-        text = f"Дедлайн: {format_deadline(deadline_date, deadline_time)}"
+        text = tr("Deadline: {value}", value=format_deadline(deadline_date, deadline_time))
         if date.fromisoformat(deadline_date) < date.today():
-            preview.update(Text(f"{text} · уже в прошлом", style="red"))
+            preview.update(Text(f"{text} · {tr('already in the past')}", style="red"))
         else:
             preview.update(Text(text))
 
@@ -265,11 +273,11 @@ class DeadlineEditor(Vertical):
         if mode == "relative":
             days = self._days()
             if days is None:
-                raise ValidationError("Укажите целое число дней.")
+                raise ValidationError(tr("Enter a whole number of days."))
             days = validate_deadline_days(days)
             time_value = self._relative_time()
             return DeadlineValue(mode="relative", days=days, time=time_value)
         date_value, time_value = self._absolute_values()
         if not date_value:
-            raise ValidationError("Укажите дату дедлайна.")
+            raise ValidationError(tr("Enter the deadline date."))
         return DeadlineValue(mode="absolute", date=date_value, time=time_value)

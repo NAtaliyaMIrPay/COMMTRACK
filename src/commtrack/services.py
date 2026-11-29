@@ -9,6 +9,7 @@ from typing import Any
 
 from commtrack.config import Config, backups_dir, normalize_currency
 from commtrack.db import Database, now_iso
+from commtrack.i18n import tr
 from commtrack.models import (
     COMMISSION_STATUSES,
     PAYMENT_METHODS,
@@ -200,7 +201,7 @@ class CommTrack:
     ) -> Client:
         name = name.strip()
         if not name:
-            raise ValidationError("Имя заказчика не может быть пустым.")
+            raise ValidationError(tr("Client name cannot be empty."))
         now = now_iso()
         with self.db.connection() as conn:
             cursor = conn.execute(
@@ -233,7 +234,7 @@ class CommTrack:
         if name is not None:
             name = name.strip()
             if not name:
-                raise ValidationError("Имя заказчика не может быть пустым.")
+                raise ValidationError(tr("Client name cannot be empty."))
             fields["name"] = name
         if notes is not None:
             fields["notes"] = notes.strip()
@@ -253,7 +254,7 @@ class CommTrack:
         with self.db.connection() as conn:
             row = conn.execute("SELECT * FROM clients WHERE id = ?", (client_id,)).fetchone()
             if not row:
-                raise NotFoundError(f"Заказчик #{client_id} не найден.")
+                raise NotFoundError(tr("Client #{id} not found.", id=client_id))
             contacts = conn.execute(
                 "SELECT * FROM client_contacts WHERE client_id = ? ORDER BY is_primary DESC, id",
                 (client_id,),
@@ -302,11 +303,12 @@ class CommTrack:
         if len(matches) == 1:
             return matches[0]
         if not matches:
-            raise NotFoundError(f"Заказчик {value!r} не найден.")
+            raise NotFoundError(tr("Client {value!r} not found.", value=value))
         raise ValidationError(
-            "Найдено несколько заказчиков: "
-            + ", ".join(f"#{client.id} {client.name}" for client in matches)
-            + ". Укажите ID."
+            tr(
+                "Multiple clients found: {clients}. Specify an ID.",
+                clients=", ".join(f"#{client.id} {client.name}" for client in matches),
+            )
         )
 
     def add_contact(
@@ -374,7 +376,7 @@ class CommTrack:
                 "SELECT * FROM client_contacts WHERE id = ?", (contact_id,)
             ).fetchone()
             if not row:
-                raise NotFoundError(f"Контакт #{contact_id} не найден.")
+                raise NotFoundError(tr("Contact #{id} not found.", id=contact_id))
             new_platform = platform.strip().lower() if platform else str(row["platform"])
             new_handle = handle if handle is not None else str(row["handle"])
             platform_changed = new_platform != str(row["platform"])
@@ -416,7 +418,7 @@ class CommTrack:
                 "SELECT * FROM client_contacts WHERE id = ?", (contact_id,)
             ).fetchone()
             if not row:
-                raise NotFoundError(f"Контакт #{contact_id} не найден.")
+                raise NotFoundError(tr("Contact #{id} not found.", id=contact_id))
             conn.execute("DELETE FROM client_contacts WHERE id = ?", (contact_id,))
             if row["is_primary"]:
                 next_row = conn.execute(
@@ -444,14 +446,14 @@ class CommTrack:
     ) -> YchProject:
         title = title.strip()
         if not title:
-            raise ValidationError("Название YCH-проекта не может быть пустым.")
+            raise ValidationError(tr("YCH project title cannot be empty."))
         currency = normalize_currency(currency or self.config.default_currency)
         if base_price_minor < 0:
-            raise ValidationError("Цена не может быть отрицательной.")
+            raise ValidationError(tr("Price cannot be negative."))
         if slots_total < 0:
-            raise ValidationError("Количество слотов не может быть отрицательным.")
+            raise ValidationError(tr("The number of slots cannot be negative."))
         if status not in PROJECT_STATUSES:
-            raise ValidationError("Недопустимый статус YCH-проекта.")
+            raise ValidationError(tr("Invalid YCH project status."))
         now = now_iso()
         with self.db.connection() as conn:
             cursor = conn.execute(
@@ -480,7 +482,7 @@ class CommTrack:
                         project_currency=currency,
                         project_price=base_price_minor,
                         slot_number=number,
-                        title=f"{title} — слот {number}",
+                        title=tr("{title} — slot {number}", title=title, number=number),
                     )
         return self.get_ych_project(project_id)
 
@@ -500,26 +502,26 @@ class CommTrack:
         if title is not None:
             title = title.strip()
             if not title:
-                raise ValidationError("Название YCH-проекта не может быть пустым.")
+                raise ValidationError(tr("YCH project title cannot be empty."))
             fields["title"] = title
         if base_price_minor is not None:
             if base_price_minor < 0:
-                raise ValidationError("Цена не может быть отрицательной.")
+                raise ValidationError(tr("Price cannot be negative."))
             fields["base_price_minor"] = base_price_minor
         if currency is not None:
             currency = normalize_currency(currency)
             if current.slots_created and currency != current.currency:
-                raise ValidationError("Нельзя изменить валюту проекта, пока в нём есть слоты.")
+                raise ValidationError(tr("Cannot change the project currency while it has slots."))
             fields["currency"] = currency
         if slots_total is not None:
             if slots_total < 0:
-                raise ValidationError("Количество слотов не может быть отрицательным.")
+                raise ValidationError(tr("The number of slots cannot be negative."))
             fields["slots_total"] = slots_total
         if description is not None:
             fields["description"] = description.strip()
         if status is not None:
             if status not in PROJECT_STATUSES:
-                raise ValidationError("Недопустимый статус YCH-проекта.")
+                raise ValidationError(tr("Invalid YCH project status."))
             fields["status"] = status
         if fields:
             fields["updated_at"] = now_iso()
@@ -535,7 +537,7 @@ class CommTrack:
         with self.db.connection() as conn:
             row = conn.execute(f"{PROJECT_SELECT} WHERE p.id = ?", (project_id,)).fetchone()
         if not row:
-            raise NotFoundError(f"YCH-проект #{project_id} не найден.")
+            raise NotFoundError(tr("YCH project #{id} not found.", id=project_id))
         return _row_to_project(row)
 
     def list_ych_projects(
@@ -590,17 +592,17 @@ class CommTrack:
     ) -> Order:
         title = title.strip()
         if not title:
-            raise ValidationError("Название заказа не может быть пустым.")
+            raise ValidationError(tr("Order title cannot be empty."))
         status = validate_status("commission", status)
         if price_minor < 0:
-            raise ValidationError("Цена не может быть отрицательной.")
+            raise ValidationError(tr("Price cannot be negative."))
         currency = normalize_currency(currency or self.config.default_currency)
         if client_id is not None:
             self.get_client(client_id)
         now = now_iso()
         if deadline_days is not None:
             if deadline_date is not None:
-                raise ValidationError("Выберите срок или точную дату, но не оба варианта.")
+                raise ValidationError(tr("Choose either a term or an exact date, not both."))
             deadline_days = validate_deadline_days(deadline_days)
             deadline_date, deadline_time = compute_deadline_from_created(
                 now, deadline_days, deadline_time
@@ -662,17 +664,17 @@ class CommTrack:
         status = status or ("reserved" if client_id else "open")
         status = validate_status("ych", status)
         if status != "open" and client_id is None:
-            raise ValidationError("Для несвободного слота нужно указать заказчика.")
+            raise ValidationError(tr("A non-open slot must have a client."))
         now = now_iso()
         if status == "open":
             if deadline_days is not None or deadline_date is not None or deadline_time is not None:
-                raise ValidationError("У свободного слота не может быть дедлайна.")
+                raise ValidationError(tr("An open slot cannot have a deadline."))
             deadline_days = None
             deadline_date = None
             deadline_time = None
         elif deadline_days is not None:
             if deadline_date is not None:
-                raise ValidationError("Выберите срок или точную дату, но не оба варианта.")
+                raise ValidationError(tr("Choose either a term or an exact date, not both."))
             deadline_days = validate_deadline_days(deadline_days)
             deadline_date, deadline_time = compute_deadline_from_created(
                 now, deadline_days, deadline_time
@@ -695,10 +697,10 @@ class CommTrack:
                 ).fetchone()
                 slot_number = int(row[0]) + 1
             if slot_number < 1:
-                raise ValidationError("Номер слота должен быть положительным.")
+                raise ValidationError(tr("The slot number must be positive."))
             price = project.base_price_minor if price_minor is None else price_minor
             if price < 0:
-                raise ValidationError("Цена не может быть отрицательной.")
+                raise ValidationError(tr("Price cannot be negative."))
             order_id = self._insert_ych_slot_conn(
                 conn,
                 project_id=project_id,
@@ -706,7 +708,8 @@ class CommTrack:
                 project_currency=project.currency,
                 project_price=price,
                 slot_number=slot_number,
-                title=title or f"{project.title} — слот {slot_number}",
+                title=title
+                or tr("{title} — slot {number}", title=project.title, number=slot_number),
                 client_id=client_id,
                 status=status,
                 deadline_date=deadline_date,
@@ -758,7 +761,8 @@ class CommTrack:
                 " completed_at, delivered_at) "
                 "VALUES ('ych', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
-                    title.strip() or f"{project_title} — слот {slot_number}",
+                    title.strip()
+                    or tr("{title} — slot {number}", title=project_title, number=slot_number),
                     client_id,
                     project_id,
                     slot_number,
@@ -780,7 +784,9 @@ class CommTrack:
             )
         except Exception as exc:
             if "UNIQUE constraint failed" in str(exc):
-                raise ValidationError(f"Слот #{slot_number} уже существует.") from exc
+                raise ValidationError(
+                    tr("Slot #{number} already exists.", number=slot_number)
+                ) from exc
             raise
         return int(cursor.lastrowid)
 
@@ -811,7 +817,7 @@ class CommTrack:
         if title is not None:
             title = title.strip()
             if not title:
-                raise ValidationError("Название заказа не может быть пустым.")
+                raise ValidationError(tr("Order title cannot be empty."))
             fields["title"] = title
         if client_id is not UNSET:
             if client_id is not None:
@@ -845,7 +851,7 @@ class CommTrack:
         )
         if new_status == "open":
             if deadline_intent:
-                raise ValidationError("У свободного слота не может быть дедлайна.")
+                raise ValidationError(tr("An open slot cannot have a deadline."))
             if status is not None:
                 fields["deadline_days"] = None
                 fields["deadline_date"] = None
@@ -857,7 +863,7 @@ class CommTrack:
                 and deadline_date is not UNSET
                 and deadline_date is not None
             ):
-                raise ValidationError("Выберите срок или точную дату, но не оба варианта.")
+                raise ValidationError(tr("Choose either a term or an exact date, not both."))
             if deadline_days is not UNSET and deadline_days is not None:
                 days = validate_deadline_days(deadline_days)
                 time_value = current.deadline_time if deadline_time is UNSET else deadline_time
@@ -899,7 +905,7 @@ class CommTrack:
             fields["start_date"] = start_date
         if price_minor is not None:
             if price_minor < 0:
-                raise ValidationError("Цена не может быть отрицательной.")
+                raise ValidationError(tr("Price cannot be negative."))
             fields["price_minor"] = price_minor
         if currency is not None:
             currency = normalize_currency(currency)
@@ -907,13 +913,13 @@ class CommTrack:
                 payments = self.list_payments(order_id=order_id)
                 if payments:
                     raise ValidationError(
-                        "Нельзя изменить валюту заказа, по которому уже есть оплаты."
+                        tr("Cannot change the currency of an order that already has payments.")
                     )
                 if current.kind == "ych" and current.ych_project_id is not None:
                     project = self.get_ych_project(current.ych_project_id)
                     if currency != project.currency:
                         raise ValidationError(
-                            "Валюта YCH-слота должна совпадать с валютой проекта."
+                            tr("The YCH slot currency must match the project currency.")
                         )
             fields["currency"] = currency
         if description is not None:
@@ -926,12 +932,12 @@ class CommTrack:
             fields["archived"] = int(archived)
         if slot_number is not None:
             if current.kind != "ych":
-                raise ValidationError("Номер слота есть только у YCH.")
+                raise ValidationError(tr("Only YCH orders have a slot number."))
             if slot_number < 1:
-                raise ValidationError("Номер слота должен быть положительным.")
+                raise ValidationError(tr("The slot number must be positive."))
             fields["slot_number"] = slot_number
         if current.kind == "ych" and new_status != "open" and new_client_id is None:
-            raise ValidationError("Для несвободного слота нужно указать заказчика.")
+            raise ValidationError(tr("A non-open slot must have a client."))
         if fields:
             fields["updated_at"] = now_iso()
             assignments = ", ".join(f"{key} = ?" for key in fields)
@@ -953,7 +959,7 @@ class CommTrack:
                         )
             except Exception as exc:
                 if "UNIQUE constraint failed" in str(exc):
-                    raise ValidationError("Слот с таким номером уже существует.") from exc
+                    raise ValidationError(tr("A slot with this number already exists.")) from exc
                 raise
         return self.get_order(order_id)
 
@@ -980,7 +986,7 @@ class CommTrack:
         with self.db.connection() as conn:
             row = conn.execute(f"{ORDER_SELECT} WHERE o.id = ?", (order_id,)).fetchone()
         if not row:
-            raise NotFoundError(f"Заказ #{order_id} не найден.")
+            raise NotFoundError(tr("Order #{id} not found.", id=order_id))
         return _row_to_order(row)
 
     def list_orders(
@@ -997,12 +1003,12 @@ class CommTrack:
         sort: str = "deadline",
     ) -> list[Order]:
         if kind not in {None, "commission", "ych"}:
-            raise ValidationError("Тип заказа должен быть commission или ych.")
+            raise ValidationError(tr("Order type must be commission or ych."))
         if status:
             statuses = [item.strip() for item in status.split(",") if item.strip()]
             for item in statuses:
                 if item not in COMMISSION_STATUSES and item not in YCH_SLOT_STATUSES:
-                    raise ValidationError(f"Неизвестный статус: {item}")
+                    raise ValidationError(tr("Unknown status: {status}", status=item))
         else:
             statuses = []
         query = ORDER_SELECT
@@ -1031,7 +1037,7 @@ class CommTrack:
             params.append(date.today().isoformat())
         if due_days is not None:
             if due_days < 0:
-                raise ValidationError("Горизонт дней не может быть отрицательным.")
+                raise ValidationError(tr("The day horizon cannot be negative."))
             conditions.append(f"{effective} IS NOT NULL AND {effective} <= ?")
             conditions.append("o.status NOT IN ('open', 'done', 'delivered', 'cancelled')")
             params.append((date.today() + timedelta(days=due_days)).isoformat())
@@ -1057,7 +1063,7 @@ class CommTrack:
         elif sort == "status":
             query += " ORDER BY o.status, o.id"
         else:
-            raise ValidationError(f"Неизвестная сортировка: {sort}")
+            raise ValidationError(tr("Unknown sort: {sort}", sort=sort))
         with self.db.connection() as conn:
             rows = conn.execute(query, params).fetchall()
         return [_row_to_order(row) for row in rows]
@@ -1083,11 +1089,11 @@ class CommTrack:
     ) -> Payment:
         order = self.get_order(order_id)
         if amount_minor <= 0:
-            raise ValidationError("Сумма оплаты должна быть больше нуля.")
+            raise ValidationError(tr("Payment amount must be greater than zero."))
         method = method.strip().lower()
         if method not in PAYMENT_METHODS:
             raise ValidationError(
-                "Способ оплаты должен быть одним из: " + ", ".join(PAYMENT_METHODS)
+                tr("Payment method must be one of: {methods}", methods=", ".join(PAYMENT_METHODS))
             )
         paid_at = parse_payment_date(paid_at)
         with self.db.connection() as conn:
@@ -1112,7 +1118,7 @@ class CommTrack:
         with self.db.connection() as conn:
             row = conn.execute("SELECT * FROM payments WHERE id = ?", (payment_id,)).fetchone()
         if not row:
-            raise NotFoundError(f"Оплата #{payment_id} не найдена.")
+            raise NotFoundError(tr("Payment #{id} not found.", id=payment_id))
         return _row_to_payment(row)
 
     def update_payment(
@@ -1128,14 +1134,14 @@ class CommTrack:
         fields: dict[str, Any] = {}
         if amount_minor is not None:
             if amount_minor <= 0:
-                raise ValidationError("Сумма оплаты должна быть больше нуля.")
+                raise ValidationError(tr("Payment amount must be greater than zero."))
             fields["amount_minor"] = amount_minor
         if paid_at is not None:
             fields["paid_at"] = parse_payment_date(paid_at)
         if method is not None:
             method = method.strip().lower()
             if method not in PAYMENT_METHODS:
-                raise ValidationError("Неизвестный способ оплаты.")
+                raise ValidationError(tr("Unknown payment method."))
             fields["method"] = method
         if note is not None:
             fields["note"] = note.strip()
@@ -1257,7 +1263,7 @@ class CommTrack:
         currency: str | None = None,
     ) -> EarningsReport:
         if kind not in {None, "commission", "ych"}:
-            raise ValidationError("Тип заказа должен быть commission или ych.")
+            raise ValidationError(tr("Order type must be commission or ych."))
         if currency:
             currency = normalize_currency(currency)
         start: date | None = None
@@ -1446,7 +1452,7 @@ class CommTrack:
     ) -> tuple[str | None, str | None]:
         if date_value in (None, ""):
             if time_value:
-                raise ValidationError("Время дедлайна указано без даты.")
+                raise ValidationError(tr("A deadline time was provided without a date."))
             return None, None
         parsed_date = parse_date(str(date_value))
         if time_value in (None, ""):
@@ -1454,5 +1460,5 @@ class CommTrack:
         try:
             parsed = datetime.strptime(str(time_value).strip(), "%H:%M").time()
         except ValueError as exc:
-            raise ValidationError("Время дедлайна должно быть в формате HH:MM.") from exc
+            raise ValidationError(tr("Deadline time must use HH:MM format.")) from exc
         return parsed_date.isoformat(), parsed.strftime("%H:%M")

@@ -9,6 +9,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, DataTable, Static
 
 from commtrack.formatting import payment_state_label
+from commtrack.i18n import tr
 from commtrack.models import Contact, Order, Payment
 from commtrack.services import CommTrack, NotFoundError
 from commtrack.tui.forms import (
@@ -27,7 +28,7 @@ from commtrack.validation import deadline_days_label, format_money
 
 
 class OrderDetailScreen(ModalScreen[None]):
-    BINDINGS = [Binding("escape", "close", "Закрыть", priority=True)]
+    BINDINGS = [Binding("escape", "close", tr("Close"), priority=True)]
 
     def __init__(self, service: CommTrack, order_id: int) -> None:
         super().__init__()
@@ -45,7 +46,7 @@ class OrderDetailScreen(ModalScreen[None]):
             yield Static(f"#{order.id} {order.kind_label} · {order.title}", classes="modal-title")
             yield Static(self._info_text(), classes="detail-body")
             if self.client and self.client.contacts:
-                yield Static("Контакты", classes="section-title")
+                yield Static(tr("Contacts"), classes="section-title")
                 with Horizontal(classes="contact-row"):
                     for contact in self.client.contacts:
                         self.contact_map[f"contact-{contact.id}"] = contact
@@ -55,25 +56,27 @@ class OrderDetailScreen(ModalScreen[None]):
                             classes="contact-button",
                         )
                         yield Button(
-                            "Копировать",
+                            tr("Copy"),
                             id=f"copy-{contact.id}",
                             classes="contact-copy",
                         )
             if self.payments:
-                yield Static("Оплаты", classes="section-title")
+                yield Static(tr("Payments"), classes="section-title")
                 yield ClickableDataTable(id="payments", cursor_type="row", zebra_stripes=True)
                 with Horizontal(classes="form-actions"):
-                    yield Button("Изменить оплату", id="payment-edit")
-                    yield Button("Удалить оплату", id="payment-delete", variant="error")
+                    yield Button(tr("Edit payment"), id="payment-edit")
+                    yield Button(tr("Delete payment"), id="payment-delete", variant="error")
             with Horizontal(classes="form-actions"):
-                yield Button("Изменить", id="edit", variant="primary")
-                yield Button("Оплата", id="pay", variant="success")
-                yield Button("Статус", id="status")
-                yield Button("Дедлайн", id="deadline", disabled=order.status == "open")
+                yield Button(tr("Edit"), id="edit", variant="primary")
+                yield Button(tr("Payment"), id="pay", variant="success")
+                yield Button(tr("Status"), id="status")
+                yield Button(tr("Deadline"), id="deadline", disabled=order.status == "open")
             with Horizontal(classes="form-actions"):
-                yield Button("Вернуть из архива" if order.archived else "Архив", id="archive")
-                yield Button("Удалить заказ", id="delete", variant="error")
-                yield Button("Закрыть", id="close")
+                yield Button(
+                    tr("Restore from archive") if order.archived else tr("Archive"), id="archive"
+                )
+                yield Button(tr("Delete order"), id="delete", variant="error")
+                yield Button(tr("Close"), id="close")
 
     def on_mount(self) -> None:
         self._populate_payments()
@@ -84,10 +87,10 @@ class OrderDetailScreen(ModalScreen[None]):
         table = self.query_one("#payments", DataTable)
         if not table.columns:
             table.add_column("ID", width=5)
-            table.add_column("Дата", width=12)
-            table.add_column("Сумма", width=16)
-            table.add_column("Способ", width=14)
-            table.add_column("Заметка")
+            table.add_column(tr("Date"), width=12)
+            table.add_column(tr("Amount"), width=16)
+            table.add_column(tr("Method"), width=14)
+            table.add_column(tr("Note"))
         self.payment_ids = []
         for payment in self.payments:
             self.payment_ids.append(payment.id)
@@ -103,34 +106,42 @@ class OrderDetailScreen(ModalScreen[None]):
     def _info_text(self) -> Text:
         order = self.order
         text = Text()
-        text.append(f"Статус: {order.status_label}\n", style="bold")
-        text.append(f"Заказчик: {order.client_name or '—'}\n")
+        text.append(tr("Status: {status}\n", status=order.status_label), style="bold")
+        text.append(tr("Client: {name}\n", name=order.client_name or "—"))
         if order.kind == "ych":
-            text.append(f"Проект: {order.project_title or '—'} · слот {order.slot_number}\n")
+            text.append(
+                tr(
+                    "Project: {project} · slot {number}\n",
+                    project=order.project_title or "—",
+                    number=order.slot_number,
+                )
+            )
         if order.kind == "ych" and order.status == "open":
-            text.append("Дедлайн: появится после бронирования\n")
+            text.append(tr("Deadline: appears after booking\n"))
         elif order.deadline_date:
-            text.append(f"Дедлайн: {deadline_display(order)}")
+            text.append(tr("Deadline: {value}", value=deadline_display(order)))
             if order.deadline_days is not None:
                 text.append(
-                    f" · {deadline_days_label(order.deadline_days)} от создания",
+                    tr(" · {days} from creation", days=deadline_days_label(order.deadline_days)),
                     style="dim",
                 )
             text.append("\n")
         else:
-            text.append("Дедлайн: —\n")
-        text.append(f"Цена: {format_money(order.price_minor, order.currency)}\n")
-        text.append(f"Оплачено: {format_money(order.paid_minor, order.currency)}\n")
-        text.append(f"Остаток: {format_money(order.balance_minor, order.currency)}\n")
-        text.append(f"Оплата: {payment_state_label(order.payment_state)}\n")
+            text.append(tr("Deadline: —\n"))
+        text.append(tr("Price: {value}\n", value=format_money(order.price_minor, order.currency)))
+        text.append(tr("Paid: {value}\n", value=format_money(order.paid_minor, order.currency)))
+        text.append(
+            tr("Remaining: {value}\n", value=format_money(order.balance_minor, order.currency))
+        )
+        text.append(tr("Payment: {value}\n", value=payment_state_label(order.payment_state)))
         if order.description:
-            text.append(f"Описание: {order.description}\n")
+            text.append(tr("Description: {value}\n", value=order.description))
         if order.params:
-            text.append("Параметры:\n", style="bold")
+            text.append(tr("Parameters:\n"), style="bold")
             for key, value in order.params.items():
                 text.append(f"  {key} = {value}\n")
         if order.notes:
-            text.append(f"Заметки: {order.notes}\n")
+            text.append(tr("Notes: {value}\n", value=order.notes))
         return text
 
     def _reload(self) -> None:
@@ -152,8 +163,8 @@ class OrderDetailScreen(ModalScreen[None]):
         if result:
             self._reload()
 
-    def _confirm(self, message: str, callback, label: str = "Да") -> None:
-        self.app.push_screen(ConfirmScreen(message, label), callback)
+    def _confirm(self, message: str, callback, label: str | None = None) -> None:
+        self.app.push_screen(ConfirmScreen(message, label or tr("Yes")), callback)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button_id = event.button.id or ""
@@ -161,16 +172,16 @@ class OrderDetailScreen(ModalScreen[None]):
             contact = self.contact_map.get(button_id)
             if contact:
                 if open_contact(self.app, contact):
-                    self.notify(f"Открыт контакт {contact.platform_label}.")
+                    self.notify(tr("Contact opened: {platform}.", platform=contact.platform_label))
                 else:
-                    self.notify("Не удалось открыть контакт.", severity="error")
+                    self.notify(tr("Could not open the contact."), severity="error")
         elif button_id.startswith("copy-"):
             contact = self.contact_map.get(button_id)
             if contact:
                 if copy_text(self.app, contact.handle):
-                    self.notify("Username скопирован.")
+                    self.notify(tr("Username copied."))
                 else:
-                    self.notify("Буфер обмена недоступен.", severity="warning")
+                    self.notify(tr("Clipboard is unavailable."), severity="warning")
         elif button_id == "edit":
             screen = (
                 YchSlotFormScreen(self.order.ych_project_id or 0, order=self.order)
@@ -190,15 +201,15 @@ class OrderDetailScreen(ModalScreen[None]):
                 self._reload()
             else:
                 self._confirm(
-                    f"Архивировать заказ #{self.order.id}?",
+                    tr("Archive order #{id}?", id=self.order.id),
                     self._do_archive,
-                    "Архивировать",
+                    "Archive",
                 )
         elif button_id == "delete":
             self._confirm(
-                f"Удалить заказ #{self.order.id} и все его оплаты?",
+                tr("Delete order #{id} and all its payments?", id=self.order.id),
                 self._do_delete,
-                "Удалить",
+                "Delete",
             )
         elif button_id == "payment-edit":
             payment = self._selected_payment()
@@ -210,9 +221,12 @@ class OrderDetailScreen(ModalScreen[None]):
             payment = self._selected_payment()
             if payment:
                 self._confirm(
-                    f"Удалить оплату {format_money(payment.amount_minor, payment.currency)}?",
+                    tr(
+                        "Delete payment {amount}?",
+                        amount=format_money(payment.amount_minor, payment.currency),
+                    ),
                     lambda result: self._delete_payment(payment, result),
-                    "Удалить",
+                    "Delete",
                 )
         elif button_id == "close":
             self.dismiss(None)
@@ -224,7 +238,7 @@ class OrderDetailScreen(ModalScreen[None]):
         index = table.cursor_row
         if 0 <= index < len(self.payments):
             return self.payments[index]
-        self.notify("Выберите оплату в таблице.", severity="warning")
+        self.notify(tr("Select a payment in the table."), severity="warning")
         return None
 
     def _do_archive(self, result: bool | None) -> None:
@@ -256,7 +270,7 @@ class OrderDetailScreen(ModalScreen[None]):
 
 
 class ClientDetailScreen(ModalScreen[None]):
-    BINDINGS = [Binding("escape", "close", "Закрыть", priority=True)]
+    BINDINGS = [Binding("escape", "close", tr("Close"), priority=True)]
 
     def __init__(self, service: CommTrack, client_id: int) -> None:
         super().__init__()
@@ -270,24 +284,28 @@ class ClientDetailScreen(ModalScreen[None]):
     def compose(self) -> ComposeResult:
         client = self.client
         with VerticalScroll(classes="modal-container detail"):
-            yield Static(f"Заказчик #{client.id} · {client.name}", classes="modal-title")
-            yield Static(client.notes or "Без заметок", classes="detail-body")
-            yield Static("Контакты", classes="section-title")
+            yield Static(
+                tr("Client #{id} · {name}", id=client.id, name=client.name), classes="modal-title"
+            )
+            yield Static(client.notes or tr("No notes"), classes="detail-body")
+            yield Static(tr("Contacts"), classes="section-title")
             yield ClickableDataTable(id="contacts", cursor_type="row", zebra_stripes=True)
             with Horizontal(classes="form-actions"):
-                yield Button("Открыть контакт", id="contact-open", variant="primary")
-                yield Button("Копировать", id="contact-copy")
-                yield Button("Изменить контакт", id="contact-edit")
-                yield Button("Удалить контакт", id="contact-delete", variant="error")
-            yield Static("Заказы", classes="section-title")
+                yield Button(tr("Open contact"), id="contact-open", variant="primary")
+                yield Button(tr("Copy"), id="contact-copy")
+                yield Button(tr("Edit contact"), id="contact-edit")
+                yield Button(tr("Delete contact"), id="contact-delete", variant="error")
+            yield Static(tr("Orders"), classes="section-title")
             yield ClickableDataTable(id="client-orders", cursor_type="row", zebra_stripes=True)
             with Horizontal(classes="form-actions"):
-                yield Button("Открыть заказ", id="order-open", variant="primary")
-                yield Button("Добавить контакт", id="contact-add", variant="success")
-                yield Button("Изменить заказчика", id="edit")
+                yield Button(tr("Open order"), id="order-open", variant="primary")
+                yield Button(tr("Add contact"), id="contact-add", variant="success")
+                yield Button(tr("Edit client"), id="edit")
             with Horizontal(classes="form-actions"):
-                yield Button("Вернуть из архива" if client.archived else "Архив", id="archive")
-                yield Button("Закрыть", id="close")
+                yield Button(
+                    tr("Restore from archive") if client.archived else tr("Archive"), id="archive"
+                )
+                yield Button(tr("Close"), id="close")
 
     def on_mount(self) -> None:
         self._populate_tables()
@@ -296,10 +314,10 @@ class ClientDetailScreen(ModalScreen[None]):
         contact_table = self.query_one("#contacts", DataTable)
         if not contact_table.columns:
             contact_table.add_column("ID", width=5)
-            contact_table.add_column("Платформа", width=12)
-            contact_table.add_column("Контакт", width=24)
-            contact_table.add_column("Основной", width=10)
-            contact_table.add_column("Заметка")
+            contact_table.add_column(tr("Platform"), width=12)
+            contact_table.add_column(tr("Contact"), width=24)
+            contact_table.add_column(tr("Primary"), width=10)
+            contact_table.add_column(tr("Note"))
         self.contact_ids = []
         for contact in self.contacts:
             self.contact_ids.append(contact.id)
@@ -307,18 +325,18 @@ class ClientDetailScreen(ModalScreen[None]):
                 str(contact.id),
                 contact.platform_label,
                 contact.display,
-                "да" if contact.is_primary else "",
+                tr("yes") if contact.is_primary else "",
                 contact.note or "—",
                 key=str(contact.id),
             )
         order_table = self.query_one("#client-orders", DataTable)
         if not order_table.columns:
             order_table.add_column("ID", width=5)
-            order_table.add_column("Тип", width=10)
-            order_table.add_column("Название")
-            order_table.add_column("Дедлайн", width=18)
-            order_table.add_column("Статус", width=16)
-            order_table.add_column("Остаток", width=16)
+            order_table.add_column(tr("Type"), width=10)
+            order_table.add_column(tr("Title"))
+            order_table.add_column(tr("Deadline"), width=18)
+            order_table.add_column(tr("Status"), width=16)
+            order_table.add_column(tr("Remaining"), width=16)
         for order in self.orders:
             order_table.add_row(
                 str(order.id),
@@ -332,24 +350,24 @@ class ClientDetailScreen(ModalScreen[None]):
 
     def _selected_contact(self) -> Contact | None:
         if not self.contacts:
-            self.notify("У клиента нет контактов.", severity="warning")
+            self.notify(tr("The client has no contacts."), severity="warning")
             return None
         table = self.query_one("#contacts", DataTable)
         index = table.cursor_row
         if 0 <= index < len(self.contacts):
             return self.contacts[index]
-        self.notify("Выберите контакт в таблице.", severity="warning")
+        self.notify(tr("Select a contact in the table."), severity="warning")
         return None
 
     def _selected_order(self) -> Order | None:
         if not self.orders:
-            self.notify("У клиента нет заказов.", severity="warning")
+            self.notify(tr("The client has no orders."), severity="warning")
             return None
         table = self.query_one("#client-orders", DataTable)
         index = table.cursor_row
         if 0 <= index < len(self.orders):
             return self.orders[index]
-        self.notify("Выберите заказ в таблице.", severity="warning")
+        self.notify(tr("Select an order in the table."), severity="warning")
         return None
 
     def _reload(self) -> None:
@@ -388,7 +406,7 @@ class ClientDetailScreen(ModalScreen[None]):
                 return
             contact = next((item for item in self.contacts if item.id == contact_id), None)
             if contact and not open_contact(self.app, contact):
-                self.notify("Не удалось открыть контакт.", severity="error")
+                self.notify(tr("Could not open the contact."), severity="error")
         elif event.data_table.id == "client-orders":
             try:
                 order_id = int(event.row_key.value)
@@ -401,7 +419,7 @@ class ClientDetailScreen(ModalScreen[None]):
             index = event.row_index
             if 0 <= index < len(self.contacts):
                 if not open_contact(self.app, self.contacts[index]):
-                    self.notify("Не удалось открыть контакт.", severity="error")
+                    self.notify(tr("Could not open the contact."), severity="error")
         elif event.data_table.id == "client-orders":
             index = event.row_index
             if 0 <= index < len(self.orders):
@@ -413,11 +431,11 @@ class ClientDetailScreen(ModalScreen[None]):
             contact = self._selected_contact()
             if contact:
                 if not open_contact(self.app, contact):
-                    self.notify("Не удалось открыть контакт.", severity="error")
+                    self.notify(tr("Could not open the contact."), severity="error")
         elif button_id == "contact-copy":
             contact = self._selected_contact()
             if contact and not copy_text(self.app, contact.handle):
-                self.notify("Буфер обмена недоступен.", severity="warning")
+                self.notify(tr("Clipboard is unavailable."), severity="warning")
         elif button_id == "contact-edit":
             contact = self._selected_contact()
             if contact:
@@ -428,7 +446,10 @@ class ClientDetailScreen(ModalScreen[None]):
             contact = self._selected_contact()
             if contact:
                 self.app.push_screen(
-                    ConfirmScreen(f"Удалить контакт {contact.platform_label}?", "Удалить"),
+                    ConfirmScreen(
+                        tr("Delete contact {platform}?", platform=contact.platform_label),
+                        tr("Delete"),
+                    ),
                     lambda result: self._delete_contact(contact, result),
                 )
         elif button_id == "contact-add":
@@ -448,7 +469,9 @@ class ClientDetailScreen(ModalScreen[None]):
                 self._reload()
             else:
                 self.app.push_screen(
-                    ConfirmScreen(f"Архивировать заказчика {self.client.name}?", "Архивировать"),
+                    ConfirmScreen(
+                        tr("Archive client {name}?", name=self.client.name), tr("Archive")
+                    ),
                     self._archive,
                 )
         elif button_id == "close":

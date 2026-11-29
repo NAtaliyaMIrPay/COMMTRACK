@@ -45,10 +45,10 @@ def test_cli_workflow(tmp_path):
         db,
         config,
     )
-    assert "Создана коммишка #1" in result.output
+    assert "Commission #1 created." in result.output
 
     result = invoke(["pay", "1", "2500", "--method", "card"], db, config)
-    assert "Оплата" in result.output
+    assert "Payment" in result.output
 
     result = invoke(["list", "--json"], db, config)
     data = json.loads(result.output)
@@ -73,17 +73,17 @@ def test_cli_workflow(tmp_path):
     assert report["rows"][0]["received_minor"] == 250000
 
     result = invoke(["status", "1", "in_progress"], db, config)
-    assert "В работе" in result.output
+    assert "In progress" in result.output
     result = invoke(["due", "1", "2026-12-05 18:00"], db, config)
-    assert "05.12.2026 18:00" in result.output
+    assert "2026-12-05 18:00" in result.output
     result = invoke(["show", "1", "--json"], db, config)
     assert json.loads(result.output)["order"]["deadline_days"] is None
     result = invoke(["due", "1", "--days", "3"], db, config)
-    assert "3 дня от создания" in result.output
+    assert "3 days from creation" in result.output
     result = invoke(["show", "1", "--json"], db, config)
     assert json.loads(result.output)["order"]["deadline_days"] == 3
     result = invoke(["edit", "1", "--days", "5"], db, config)
-    assert "5 дней" in result.output
+    assert "5 days" in result.output
     result = invoke(["show", "1", "--json"], db, config)
     assert json.loads(result.output)["order"]["deadline_days"] == 5
     result = invoke(["edit", "1", "--title", "Portrait v2"], db, config)
@@ -177,7 +177,17 @@ def test_cli_export_backup_and_init(tmp_path):
 
     init_config = tmp_path / "init.toml"
     invoke(
-        ["init", "--currency", "USD", "--due-days", "5", "--default-deadline-days", "10"],
+        [
+            "init",
+            "--currency",
+            "USD",
+            "--due-days",
+            "5",
+            "--default-deadline-days",
+            "10",
+            "--language",
+            "ru",
+        ],
         db,
         init_config,
     )
@@ -185,6 +195,7 @@ def test_cli_export_backup_and_init(tmp_path):
     assert 'default_currency = "USD"' in text
     assert "due_soon_days = 5" in text
     assert "default_deadline_days = 10" in text
+    assert 'language = "ru"' in text
 
 
 def test_cli_errors_are_readable(tmp_path):
@@ -195,7 +206,7 @@ def test_cli_errors_are_readable(tmp_path):
         ["--db", str(db), "--config", str(config), "show", "999"],
     )
     assert result.exit_code == 1
-    assert "не найден" in result.output
+    assert "not found" in result.output
 
 
 def test_cli_open_slot_rejects_deadline(tmp_path):
@@ -207,7 +218,7 @@ def test_cli_open_slot_rejects_deadline(tmp_path):
         ["--db", str(db), "--config", str(config), "ych", "add-slot", "1", "--days", "3"],
     )
     assert result.exit_code == 1
-    assert "свободного слота" in result.output
+    assert "open slot cannot have a deadline" in result.output
 
 
 def test_cli_assigning_client_books_open_slot(tmp_path):
@@ -221,3 +232,9 @@ def test_cli_assigning_client_books_open_slot(tmp_path):
     assert data["status"] == "reserved"
     assert data["deadline_days"] == 14
     assert data["deadline_date"] is not None
+
+
+def test_cli_help_is_english():
+    result = runner.invoke(app, ["--help"])
+    assert result.exit_code == 0
+    assert "local tracker for commissions" in result.output

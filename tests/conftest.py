@@ -1,10 +1,23 @@
 from __future__ import annotations
 
+import os
+
 import pytest
+
+from commtrack.i18n import set_locale
+
+os.environ.setdefault("COMMTRACK_LANG", "en")
 
 from commtrack.config import Config
 from commtrack.db import Database
 from commtrack.services import CommTrack
+
+
+@pytest.fixture(autouse=True)
+def _default_locale():
+    set_locale("en")
+    yield
+    set_locale("en")
 
 
 @pytest.fixture

@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from commtrack.i18n import tr
+
 COMMISSION_STATUSES: tuple[str, ...] = (
     "inquiry",
     "accepted",
@@ -29,23 +31,23 @@ TERMINAL_STATUSES = frozenset({"done", "delivered", "cancelled"})
 ACTIVE_STATUSES = frozenset(set(COMMISSION_STATUSES) | set(YCH_SLOT_STATUSES)) - TERMINAL_STATUSES
 
 STATUS_LABELS: dict[str, str] = {
-    "open": "Свободен",
-    "inquiry": "Запрос",
-    "accepted": "Принят",
-    "reserved": "Забронирован",
-    "in_progress": "В работе",
-    "waiting_client": "Ждёт заказчика",
-    "review": "На проверке",
-    "done": "Готов",
-    "delivered": "Выдан",
-    "cancelled": "Отменён",
+    "open": "Open",
+    "inquiry": "Inquiry",
+    "accepted": "Accepted",
+    "reserved": "Reserved",
+    "in_progress": "In progress",
+    "waiting_client": "Waiting for client",
+    "review": "In review",
+    "done": "Done",
+    "delivered": "Delivered",
+    "cancelled": "Cancelled",
 }
 
 PROJECT_STATUSES: tuple[str, ...] = ("open", "closed", "archived")
 PROJECT_STATUS_LABELS = {
-    "open": "Набор открыт",
-    "closed": "Набор закрыт",
-    "archived": "Архив",
+    "open": "Open for applications",
+    "closed": "Closed",
+    "archived": "Archived",
 }
 
 PLATFORM_LABELS = {
@@ -65,19 +67,19 @@ PAYMENT_METHODS: tuple[str, ...] = (
 )
 
 PAYMENT_METHOD_LABELS = {
-    "card": "Карта",
-    "bank": "Банковский перевод",
+    "card": "Card",
+    "bank": "Bank transfer",
     "paypal": "PayPal",
     "boosty": "Boosty",
     "kofi": "Ko-fi",
-    "crypto": "Криптовалюта",
-    "cash": "Наличные",
-    "other": "Другое",
+    "crypto": "Crypto",
+    "cash": "Cash",
+    "other": "Other",
 }
 
 
 def status_label(status: str) -> str:
-    return STATUS_LABELS.get(status, status)
+    return tr(STATUS_LABELS.get(status, status))
 
 
 def allowed_statuses(kind: str) -> tuple[str, ...]:
@@ -85,7 +87,7 @@ def allowed_statuses(kind: str) -> tuple[str, ...]:
 
 
 def kind_label(kind: str) -> str:
-    return "YCH" if kind == "ych" else "Коммишка"
+    return "YCH" if kind == "ych" else tr("Commission")
 
 
 @dataclass(slots=True)
@@ -223,7 +225,7 @@ class Payment:
 
     @property
     def method_label(self) -> str:
-        return PAYMENT_METHOD_LABELS.get(self.method, self.method)
+        return tr(PAYMENT_METHOD_LABELS.get(self.method, self.method))
 
 
 @dataclass(slots=True)
@@ -245,7 +247,7 @@ class YchProject:
 
     @property
     def status_label(self) -> str:
-        return PROJECT_STATUS_LABELS.get(self.status, self.status)
+        return tr(PROJECT_STATUS_LABELS.get(self.status, self.status))
 
     @property
     def outstanding_minor(self) -> int:

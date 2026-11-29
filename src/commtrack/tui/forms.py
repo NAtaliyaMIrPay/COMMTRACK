@@ -10,6 +10,7 @@ from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, Label, Select, Static, TextArea
 
+from commtrack.i18n import resolve_locale, set_locale, tr
 from commtrack.models import Contact, Order, Payment, YchProject
 from commtrack.services import CommTrack
 from commtrack.tui.deadline import DeadlineEditor, DeadlineValue, deadline_kwargs
@@ -48,7 +49,7 @@ def select_str(value, default: str = "") -> str:
 
 
 class FormScreen(ModalScreen[bool | int | None]):
-    BINDINGS = [Binding("escape", "cancel", "Отмена", priority=True)]
+    BINDINGS = [Binding("escape", "cancel", tr("Cancel"), priority=True)]
 
     def __init__(self, title: str) -> None:
         super().__init__()
@@ -65,8 +66,8 @@ class FormScreen(ModalScreen[bool | int | None]):
                 yield from self.compose_fields()
                 yield Static("", id="form-error", classes="error")
             with Horizontal(classes="form-actions"):
-                yield Button("Сохранить", id="save", variant="primary")
-                yield Button("Отмена", id="cancel")
+                yield Button(tr("Save"), id="save", variant="primary")
+                yield Button(tr("Cancel"), id="cancel")
 
     def compose_fields(self) -> ComposeResult:
         yield from ()
@@ -103,21 +104,21 @@ class FormScreen(ModalScreen[bool | int | None]):
 
 class NewClientScreen(FormScreen):
     def __init__(self) -> None:
-        super().__init__("Новый заказчик")
+        super().__init__(tr("New client"))
 
     def compose_fields(self) -> ComposeResult:
         with Grid(classes="form-grid"):
-            yield Label("Имя")
-            yield Input(id="name", placeholder="Имя или ник")
+            yield Label(tr("Name"))
+            yield Input(id="name", placeholder=tr("Name or handle"))
             yield Label("Telegram")
             with Vertical():
                 yield Input(id="telegram", placeholder="@username")
                 yield Static("", id="telegram-preview", classes="hint")
             yield Label("Discord")
             with Vertical():
-                yield Input(id="discord", placeholder="username или ID")
+                yield Input(id="discord", placeholder=tr("username or ID"))
                 yield Static("", id="discord-preview", classes="hint")
-            yield Label("Заметка")
+            yield Label(tr("Note"))
             yield TextArea(id="notes")
 
     def on_input_changed(self, event: Input.Changed) -> None:
@@ -132,7 +133,7 @@ class NewClientScreen(FormScreen):
             try:
                 _, url = validate_contact("telegram", value)
             except ValidationError:
-                preview.update("Некорректный Telegram username.")
+                preview.update(tr("Invalid Telegram username."))
             else:
                 preview.update(url or "")
             return
@@ -144,14 +145,14 @@ class NewClientScreen(FormScreen):
         try:
             _, url = validate_contact("discord", value)
         except ValidationError:
-            preview.update("Некорректный Discord username или ID.")
+            preview.update(tr("Invalid Discord username or ID."))
         else:
-            preview.update(url or "Username будет скопирован.")
+            preview.update(url or tr("The username will be copied."))
 
     def save(self) -> None:
         name = self.query_one("#name", Input).value.strip()
         if not name:
-            raise ValidationError("Укажите имя заказчика.")
+            raise ValidationError(tr("Enter the client name."))
         telegram = self.query_one("#telegram", Input).value.strip()
         discord = self.query_one("#discord", Input).value.strip()
         notes = self.query_one("#notes", TextArea).text.strip()
@@ -180,7 +181,9 @@ class ClientPicker(Horizontal):
         options = client_options(self.service)
         if self.selected_id and all(value != self.selected_id for _, value in options):
             client = self.service.get_client(self.selected_id)
-            options.append((f"#{client.id} · {client.name} (архив)", client.id))
+            options.append(
+                (tr("#{id} · {name} (archived)", id=client.id, name=client.name), client.id)
+            )
         return options
 
     def compose(self) -> ComposeResult:
@@ -190,7 +193,7 @@ class ClientPicker(Horizontal):
             value=self.selected_id or 0,
             allow_blank=False,
         )
-        yield Button("+ Новый", id="new-client", variant="success", compact=True)
+        yield Button(tr("+ New"), id="new-client", variant="success", compact=True)
 
     @property
     def client_id(self) -> int | None:
@@ -213,12 +216,12 @@ class ClientPicker(Horizontal):
         select = self.query_one("#client", Select)
         select.set_options(options)
         select.value = client_id
-        self.notify("Заказчик создан и выбран.", title="COMMTRACK")
+        self.notify(tr("Client created and selected."), title="COMMTRACK")
 
 
 class CommissionFormScreen(FormScreen):
     def __init__(self, order: Order | None = None) -> None:
-        super().__init__("Изменить коммишку" if order else "Новая коммишка")
+        super().__init__(tr("Edit commission") if order else tr("New commission"))
         self.order = order
 
     def compose_fields(self) -> ComposeResult:
@@ -229,19 +232,19 @@ class CommissionFormScreen(FormScreen):
         currency = order.currency if order else service.config.default_currency
         price = format_money_plain(order.price_minor, order.currency) if order else ""
         with Grid(classes="form-grid"):
-            yield Label("Название")
+            yield Label(tr("Title"))
             yield Input(
                 order.title if order else "",
                 id="title",
-                placeholder="Например, портрет персонажа",
+                placeholder=tr("For example, character portrait"),
             )
-            yield Label("Заказчик")
+            yield Label(tr("Client"))
             yield ClientPicker(service, selected_id=client_id)
-            yield Label("Цена")
-            yield Input(price, id="price", placeholder="5000 или 5000,50")
-            yield Label("Валюта")
+            yield Label(tr("Price"))
+            yield Input(price, id="price", placeholder=tr("5000 or 5000.50"))
+            yield Label(tr("Currency"))
             yield Input(currency, id="currency", placeholder="RUB")
-            yield Label("Дедлайн")
+            yield Label(tr("Deadline"))
             yield DeadlineEditor(
                 created_at=order.created_at if order else None,
                 deadline_days=order.deadline_days if order else None,
@@ -251,23 +254,23 @@ class CommissionFormScreen(FormScreen):
                 default_mode="none" if order else "relative",
                 id="deadline-editor",
             )
-            yield Label("Статус")
+            yield Label(tr("Status"))
             yield Select(status_options("commission"), id="status", value=status, allow_blank=False)
-            yield Label("Описание")
+            yield Label(tr("Description"))
             yield TextArea(order.description if order else "", id="description")
-            yield Label("Параметры")
+            yield Label(tr("Parameters"))
             yield TextArea(
                 params_to_text(order.params) if order else "",
                 id="params",
-                placeholder="размер=A4\nNSFW=нет\nправки=2",
+                placeholder=tr("size=A4\nNSFW=no\nedits=2"),
             )
-            yield Label("Заметки")
+            yield Label(tr("Notes"))
             yield TextArea(order.notes if order else "", id="notes")
 
     def save(self) -> None:
         title = self.query_one("#title", Input).value.strip()
         if not title:
-            raise ValidationError("Укажите название заказа.")
+            raise ValidationError(tr("Enter the order title."))
         currency = normalize_currency(
             self.query_one("#currency", Input).value.strip() or self.service.config.default_currency
         )
@@ -308,7 +311,7 @@ class CommissionFormScreen(FormScreen):
 
 class YchProjectFormScreen(FormScreen):
     def __init__(self, project: YchProject | None = None) -> None:
-        super().__init__("Изменить YCH-проект" if project else "Новый YCH-проект")
+        super().__init__(tr("Edit YCH project") if project else tr("New YCH project"))
         self.project = project
 
     def compose_fields(self) -> ComposeResult:
@@ -317,35 +320,35 @@ class YchProjectFormScreen(FormScreen):
         currency = project.currency if project else service.config.default_currency
         price = format_money_plain(project.base_price_minor, project.currency) if project else ""
         with Grid(classes="form-grid"):
-            yield Label("Название")
+            yield Label(tr("Title"))
             yield Input(
                 project.title if project else "",
                 id="title",
-                placeholder="Например, YCH Autumn",
+                placeholder=tr("For example, YCH Autumn"),
             )
-            yield Label("Базовая цена")
+            yield Label(tr("Base price"))
             yield Input(price, id="price", placeholder="3000")
-            yield Label("Валюта")
+            yield Label(tr("Currency"))
             yield Input(currency, id="currency", placeholder="RUB")
-            yield Label("Слотов")
+            yield Label(tr("Slots"))
             yield Input(str(project.slots_total) if project else "0", id="slots", type="integer")
-            yield Label("Статус")
+            yield Label(tr("Status"))
             yield Select(
                 project_status_options(),
                 id="status",
                 value=project.status if project else "open",
                 allow_blank=False,
             )
-            yield Label("Описание")
+            yield Label(tr("Description"))
             yield TextArea(project.description if project else "", id="description")
             if project is None:
                 yield Label("")
-                yield Checkbox("Создать слоты сразу", value=True, id="auto_slots")
+                yield Checkbox(tr("Create slots immediately"), value=True, id="auto_slots")
 
     def save(self) -> None:
         title = self.query_one("#title", Input).value.strip()
         if not title:
-            raise ValidationError("Укажите название YCH-проекта.")
+            raise ValidationError(tr("Enter the YCH project title."))
         currency = normalize_currency(
             self.query_one("#currency", Input).value.strip() or self.service.config.default_currency
         )
@@ -354,9 +357,9 @@ class YchProjectFormScreen(FormScreen):
         try:
             slots_total = int(slots_text)
         except ValueError as exc:
-            raise ValidationError("Количество слотов должно быть числом.") from exc
+            raise ValidationError(tr("Number of slots must be a number.")) from exc
         if slots_total < 0:
-            raise ValidationError("Количество слотов не может быть отрицательным.")
+            raise ValidationError(tr("The number of slots cannot be negative."))
         status = select_str(self.query_one("#status", Select).value, "open")
         description = self.query_one("#description", TextArea).text.strip()
         if self.project:
@@ -385,7 +388,7 @@ class YchProjectFormScreen(FormScreen):
 
 class YchSlotFormScreen(FormScreen):
     def __init__(self, project_id: int, order: Order | None = None) -> None:
-        super().__init__("Изменить слот" if order else "Новый слот")
+        super().__init__(tr("Edit slot") if order else tr("New slot"))
         self.project_id = project_id
         self.order = order
 
@@ -401,26 +404,26 @@ class YchSlotFormScreen(FormScreen):
             else format_money_plain(project.base_price_minor, project.currency)
         )
         with Grid(classes="form-grid"):
-            yield Label("Номер слота")
+            yield Label(tr("Slot number"))
             yield Input(
                 str(order.slot_number) if order else "",
                 id="slot",
                 type="integer",
-                placeholder="Следующий",
+                placeholder=tr("Next"),
             )
-            yield Label("Название")
+            yield Label(tr("Title"))
             yield Input(
                 order.title if order else "",
                 id="title",
-                placeholder=f"{project.title} — слот N",
+                placeholder=tr("{title} — slot N", title=project.title),
             )
-            yield Label("Заказчик")
+            yield Label(tr("Client"))
             yield ClientPicker(service, selected_id=client_id)
-            yield Label("Цена")
+            yield Label(tr("Price"))
             yield Input(price, id="price")
-            yield Label("Валюта")
+            yield Label(tr("Currency"))
             yield Input(project.currency, id="currency", disabled=True)
-            yield Label("Дедлайн")
+            yield Label(tr("Deadline"))
             with Vertical(id="slot-deadline-wrap"):
                 yield DeadlineEditor(
                     created_at=order.created_at if order else None,
@@ -432,17 +435,17 @@ class YchSlotFormScreen(FormScreen):
                     id="slot-deadline-editor",
                 )
                 yield Static(
-                    "Дедлайн появится после бронирования.",
+                    tr("The deadline appears after booking."),
                     id="slot-deadline-hint",
                     classes="hint",
                 )
-            yield Label("Статус")
+            yield Label(tr("Status"))
             yield Select(status_options("ych"), id="status", value=status, allow_blank=False)
-            yield Label("Описание")
+            yield Label(tr("Description"))
             yield TextArea(order.description if order else "", id="description")
-            yield Label("Параметры")
+            yield Label(tr("Parameters"))
             yield TextArea(params_to_text(order.params) if order else "", id="params")
-            yield Label("Заметки")
+            yield Label(tr("Notes"))
             yield TextArea(order.notes if order else "", id="notes")
 
     def on_mount(self) -> None:
@@ -491,7 +494,7 @@ class YchSlotFormScreen(FormScreen):
             try:
                 slot_number = int(slot_text)
             except ValueError as exc:
-                raise ValidationError("Номер слота должен быть числом.") from exc
+                raise ValidationError(tr("The slot number must be a number.")) from exc
         title = self.query_one("#title", Input).value.strip()
         price_minor = parse_money(self.query_one("#price", Input).value or "0", project.currency)
         client_id = select_int(self.query_one("#client", Select).value)
@@ -539,22 +542,22 @@ class YchSlotFormScreen(FormScreen):
 
 class ClientFormScreen(FormScreen):
     def __init__(self, client_id: int | None = None, name: str = "", notes: str = "") -> None:
-        super().__init__("Изменить заказчика" if client_id else "Новый заказчик")
+        super().__init__(tr("Edit client") if client_id else tr("New client"))
         self.client_id = client_id
         self.initial_name = name
         self.initial_notes = notes
 
     def compose_fields(self) -> ComposeResult:
         with Grid(classes="form-grid"):
-            yield Label("Имя")
-            yield Input(self.initial_name, id="name", placeholder="Имя или ник")
-            yield Label("Заметки")
+            yield Label(tr("Name"))
+            yield Input(self.initial_name, id="name", placeholder=tr("Name or handle"))
+            yield Label(tr("Notes"))
             yield TextArea(self.initial_notes, id="notes")
 
     def save(self) -> None:
         name = self.query_one("#name", Input).value.strip()
         if not name:
-            raise ValidationError("Укажите имя заказчика.")
+            raise ValidationError(tr("Enter the client name."))
         notes = self.query_one("#notes", TextArea).text.strip()
         if self.client_id:
             self.service.update_client(self.client_id, name=name, notes=notes)
@@ -565,14 +568,14 @@ class ClientFormScreen(FormScreen):
 
 class ContactFormScreen(FormScreen):
     def __init__(self, client_id: int, contact: Contact | None = None) -> None:
-        super().__init__("Изменить контакт" if contact else "Новый контакт")
+        super().__init__(tr("Edit contact") if contact else tr("New contact"))
         self.client_id = client_id
         self.contact = contact
 
     def compose_fields(self) -> ComposeResult:
         contact = self.contact
         with Grid(classes="form-grid"):
-            yield Label("Платформа")
+            yield Label(tr("Platform"))
             yield Select(
                 platform_options(),
                 id="platform",
@@ -583,18 +586,18 @@ class ContactFormScreen(FormScreen):
             yield Input(
                 contact.handle if contact else "",
                 id="handle",
-                placeholder="alice или 123456789",
+                placeholder=tr("alice or 123456789"),
             )
-            yield Label("Ссылка")
+            yield Label(tr("URL"))
             contact_url = contact.url if contact and contact.url else ""
-            yield Input(contact_url, id="url", placeholder="Необязательно")
-            yield Label("Основной")
+            yield Input(contact_url, id="url", placeholder=tr("Optional"))
+            yield Label(tr("Primary"))
             yield Checkbox(
-                "Показывать первым",
+                tr("Show first"),
                 value=contact.is_primary if contact else False,
                 id="primary",
             )
-            yield Label("Заметка")
+            yield Label(tr("Note"))
             yield Input(contact.note if contact else "", id="note")
 
     def save(self) -> None:
@@ -626,7 +629,7 @@ class ContactFormScreen(FormScreen):
 
 class PaymentFormScreen(FormScreen):
     def __init__(self, order: Order, payment: Payment | None = None) -> None:
-        super().__init__("Изменить оплату" if payment else "Новая оплата")
+        super().__init__(tr("Edit payment") if payment else tr("New payment"))
         self.order = order
         self.payment = payment
 
@@ -634,20 +637,20 @@ class PaymentFormScreen(FormScreen):
         payment = self.payment
         amount = format_money_plain(payment.amount_minor, payment.currency) if payment else ""
         with Grid(classes="form-grid"):
-            yield Label("Сумма")
+            yield Label(tr("Amount"))
             yield Input(amount, id="amount", placeholder="2500")
-            yield Label("Валюта")
+            yield Label(tr("Currency"))
             yield Input(self.order.currency, id="currency", disabled=True)
-            yield Label("Дата")
+            yield Label(tr("Date"))
             yield Input(payment.paid_at if payment else date.today().isoformat(), id="paid_at")
-            yield Label("Способ")
+            yield Label(tr("Method"))
             yield Select(
                 method_options(),
                 id="method",
                 value=payment.method if payment else "other",
                 allow_blank=False,
             )
-            yield Label("Заметка")
+            yield Label(tr("Note"))
             yield Input(payment.note if payment else "", id="note")
 
     def save(self) -> None:
@@ -678,12 +681,12 @@ class PaymentFormScreen(FormScreen):
 
 class StatusFormScreen(FormScreen):
     def __init__(self, order: Order) -> None:
-        super().__init__(f"Статус заказа #{order.id}")
+        super().__init__(tr("Status of order #{id}", id=order.id))
         self.order = order
 
     def compose_fields(self) -> ComposeResult:
         with Grid(classes="form-grid"):
-            yield Label("Статус")
+            yield Label(tr("Status"))
             yield Select(
                 status_options(self.order.kind),
                 id="status",
@@ -699,12 +702,12 @@ class StatusFormScreen(FormScreen):
 
 class DeadlineFormScreen(FormScreen):
     def __init__(self, order: Order) -> None:
-        super().__init__(f"Дедлайн заказа #{order.id}")
+        super().__init__(tr("Deadline of order #{id}", id=order.id))
         self.order = order
 
     def compose_fields(self) -> ComposeResult:
         with Grid(classes="form-grid"):
-            yield Label("Дедлайн")
+            yield Label(tr("Deadline"))
             yield DeadlineEditor(
                 created_at=self.order.created_at,
                 deadline_days=self.order.deadline_days,
@@ -716,33 +719,33 @@ class DeadlineFormScreen(FormScreen):
             )
         if self.order.status == "open":
             yield Static(
-                "Сначала забронируйте слот — у свободного слота дедлайна нет.",
+                tr("Book the slot first; an open slot has no deadline."),
                 classes="hint",
             )
 
     def save(self) -> None:
         if self.order.status == "open":
-            raise ValidationError("Сначала забронируйте слот.")
+            raise ValidationError(tr("Book the slot first."))
         value = self.query_one("#deadline-editor", DeadlineEditor).get_value()
         self.service.update_order(self.order.id, **deadline_kwargs(value))
         self.dismiss(True)
 
 
 class ConfirmScreen(ModalScreen[bool]):
-    BINDINGS = [Binding("escape", "cancel", "Отмена", priority=True)]
+    BINDINGS = [Binding("escape", "cancel", tr("Cancel"), priority=True)]
 
-    def __init__(self, message: str, confirm_label: str = "Да") -> None:
+    def __init__(self, message: str, confirm_label: str | None = None) -> None:
         super().__init__()
         self.message = message
-        self.confirm_label = confirm_label
+        self.confirm_label = confirm_label or tr("Yes")
 
     def compose(self) -> ComposeResult:
         with VerticalScroll(classes="modal-container small"):
-            yield Static("Подтверждение", classes="modal-title")
+            yield Static(tr("Confirm"), classes="modal-title")
             yield Static(self.message, classes="confirm-text")
             with Horizontal(classes="form-actions"):
                 yield Button(self.confirm_label, id="confirm", variant="error")
-                yield Button("Отмена", id="cancel")
+                yield Button(tr("Cancel"), id="cancel")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "confirm":
@@ -756,22 +759,22 @@ class ConfirmScreen(ModalScreen[bool]):
 
 class ExportFormScreen(FormScreen):
     def __init__(self) -> None:
-        super().__init__("Экспорт данных")
+        super().__init__(tr("Export data"))
 
     def compose_fields(self) -> ComposeResult:
         default_json = Path.home() / f"commtrack-export-{date.today():%Y%m%d}.json"
         with Grid(classes="form-grid"):
-            yield Label("Формат")
+            yield Label(tr("Format"))
             yield Select(
-                [("JSON — полный экспорт", "json"), ("CSV — заказы и оплаты", "csv")],
+                [(tr("JSON — full export"), "json"), (tr("CSV — orders and payments"), "csv")],
                 id="format",
                 value="json",
                 allow_blank=False,
             )
-            yield Label("Путь")
+            yield Label(tr("Path"))
             yield Input(str(default_json), id="output")
         yield Static(
-            "Для CSV можно указать папку — будут созданы orders.csv и payments.csv.",
+            tr("For CSV, specify a directory; orders.csv and payments.csv will be created."),
             classes="hint",
         )
 
@@ -779,7 +782,7 @@ class ExportFormScreen(FormScreen):
         fmt = select_str(self.query_one("#format", Select).value, "json")
         output = self.query_one("#output", Input).value.strip()
         if not output:
-            raise ValidationError("Укажите путь для экспорта.")
+            raise ValidationError(tr("Enter an export path."))
         path = Path(output).expanduser()
         if fmt == "json":
             self.service.export_json(path)
@@ -790,7 +793,7 @@ class ExportFormScreen(FormScreen):
 
 class SettingsFormScreen(FormScreen):
     def __init__(self) -> None:
-        super().__init__("Настройки")
+        super().__init__(tr("Settings"))
 
     def compose_fields(self) -> ComposeResult:
         config = self.app.config  # type: ignore[attr-defined]
@@ -798,25 +801,32 @@ class SettingsFormScreen(FormScreen):
         if not themes:
             themes = ["textual-dark", "textual-light"]
         with Grid(classes="form-grid"):
-            yield Label("Валюта")
+            yield Label(tr("Currency"))
             yield Input(config.default_currency, id="currency")
-            yield Label("Дней до дедлайна")
+            yield Label(tr("Due soon days"))
             yield Input(str(config.due_soon_days), id="due_days", type="integer")
-            yield Label("Срок по умолчанию")
+            yield Label(tr("Default term"))
             yield Input(
                 str(config.default_deadline_days),
                 id="default_deadline_days",
                 type="integer",
             )
-            yield Label("Тема")
+            yield Label(tr("Theme"))
             yield Select(
                 [(theme, theme) for theme in themes],
                 id="theme",
                 value=config.theme if config.theme in themes else themes[0],
                 allow_blank=False,
             )
-            yield Label("Уведомления")
-            yield Checkbox("Показывать напоминания", value=config.notifications, id="notifications")
+            yield Label(tr("Language"))
+            yield Select(
+                [(tr("Auto"), "auto"), ("English", "en"), (tr("Russian"), "ru")],
+                id="language",
+                value=config.language if config.language in {"auto", "en", "ru"} else "auto",
+                allow_blank=False,
+            )
+            yield Label(tr("Notifications"))
+            yield Checkbox(tr("Show reminders"), value=config.notifications, id="notifications")
 
     def save(self) -> None:
         config = self.app.config  # type: ignore[attr-defined]
@@ -827,53 +837,59 @@ class SettingsFormScreen(FormScreen):
         try:
             due_days = int(due_days_text)
         except ValueError as exc:
-            raise ValidationError("Горизонт дней должен быть числом.") from exc
+            raise ValidationError(tr("The day horizon must be a number.")) from exc
         config.due_soon_days = max(0, due_days)
         default_days_text = self.query_one("#default_deadline_days", Input).value.strip() or "14"
         try:
             default_days = int(default_days_text)
         except ValueError as exc:
-            raise ValidationError("Срок по умолчанию должен быть числом дней.") from exc
+            raise ValidationError(tr("The default term must be a number of days.")) from exc
         config.default_deadline_days = max(0, min(default_days, 3650))
         config.theme = select_str(self.query_one("#theme", Select).value, "textual-dark")
+        config.language = select_str(self.query_one("#language", Select).value, "auto")
         config.notifications = self.query_one("#notifications", Checkbox).value
         config.save(getattr(self.app, "config_path", None))
+        set_locale(resolve_locale(config.language))
+        self.app.notify(tr("Language changes take effect after restart."))
         self.app.theme = config.theme  # type: ignore[attr-defined]
         self.dismiss(True)
 
 
 class HelpScreen(ModalScreen[None]):
-    BINDINGS = [Binding("escape", "close", "Закрыть", priority=True)]
+    BINDINGS = [Binding("escape", "close", tr("Close"), priority=True)]
 
     def compose(self) -> ComposeResult:
         with VerticalScroll(classes="modal-container"):
-            yield Static("COMMTRACK · помощь", classes="modal-title")
+            yield Static(tr("COMMTRACK · help"), classes="modal-title")
             yield Static(
-                "Основные действия\n"
-                "  a — добавить в текущем разделе\n"
-                "  r — обновить данные\n"
-                "  ? — эта справка\n"
-                "  q — выйти\n"
-                "  Ctrl+S — настройки\n"
-                "  Ctrl+E — экспорт\n\n"
-                "Таблицы\n"
-                "  Enter или кнопка «Открыть» — карточка заказа/клиента\n"
-                "  В карточке доступны контакты, оплаты, смена статуса и дедлайна.\n\n"
-                "Заказчики\n"
-                "  В форме заказа и YCH-слота кнопка «+ Новый» создаёт заказчика\n"
-                "  без выхода из формы и сразу выбирает его.\n"
-                "  В строках таблиц TG/DS открывают контакт, если он есть.\n\n"
-                "Контакты\n"
-                "  Telegram открывается в браузере.\n"
-                "  Discord с числовым ID открывается в браузере, иначе username копируется.\n\n"
-                "Дедлайны\n"
-                "  Просроченные подсвечены красным, сегодняшние — жёлтым.\n"
-                "  Срок можно выбрать от даты создания или задать точной датой.\n"
-                "  У свободного YCH-слота дедлайн появляется после бронирования.",
+                tr(
+                    "Main actions\n"
+                    "  a — add in the current section\n"
+                    "  r — refresh data\n"
+                    "  ? — this help\n"
+                    "  q — quit\n"
+                    "  Ctrl+S — settings\n"
+                    "  Ctrl+E — export\n\n"
+                    "Tables\n"
+                    "  Enter or the Open button — order/client details\n"
+                    "  Details provide contacts, payments, status, and deadline actions.\n\n"
+                    "Clients\n"
+                    "  In commission and YCH-slot forms, the + New button creates a client\n"
+                    "  without leaving the form and selects it immediately.\n"
+                    "  TG/DS in table rows open the contact when available.\n\n"
+                    "Contacts\n"
+                    "  Telegram opens in the browser.\n"
+                    "  Discord with a numeric ID opens in the browser; "
+                    "otherwise the username is copied.\n\n"
+                    "Deadlines\n"
+                    "  Overdue deadlines are red; today's are yellow.\n"
+                    "  Set a term from the creation date or an exact date.\n"
+                    "  An open YCH slot gets a deadline after booking."
+                ),
                 classes="help-text",
             )
             with Horizontal(classes="form-actions"):
-                yield Button("Закрыть", id="close", variant="primary")
+                yield Button(tr("Close"), id="close", variant="primary")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "close":

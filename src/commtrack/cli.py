@@ -28,8 +28,8 @@ from commtrack.formatting import (
     rich_money,
     rich_status,
 )
+from commtrack.i18n import resolve_locale, set_locale
 from commtrack.models import (
-    PAYMENT_METHOD_LABELS,
     Client,
     Dashboard,
     EarningsReport,
@@ -57,15 +57,15 @@ from commtrack.validation import (
 console = Console()
 app = typer.Typer(
     name="commtrack",
-    help="COMMTRACK — локальный учёт коммишек, YCH, дедлайнов и заработка.",
+    help="COMMTRACK — local tracker for commissions, YCH, deadlines, and earnings.",
     no_args_is_help=False,
     invoke_without_command=True,
     add_completion=False,
     pretty_exceptions_enable=False,
 )
-add_app = typer.Typer(help="Добавить заказ.")
-client_app = typer.Typer(help="Заказчики и контакты.")
-ych_app = typer.Typer(help="YCH-проекты и слоты.")
+add_app = typer.Typer(help="Add an order.")
+client_app = typer.Typer(help="Clients and contacts.")
+ych_app = typer.Typer(help="YCH projects and slots.")
 app.add_typer(add_app, name="add")
 app.add_typer(client_app, name="client")
 app.add_typer(ych_app, name="ych")
@@ -84,10 +84,10 @@ def handle_errors(func):
         try:
             return func(*args, **kwargs)
         except (ValidationError, NotFoundError, ValueError, OSError, RuntimeError) as exc:
-            console.print(f"[red]Ошибка:[/red] {escape(str(exc))}")
+            console.print(f"[red]Error:[/red] {escape(str(exc))}")
             raise typer.Exit(1) from exc
         except sqlite3.Error as exc:
-            console.print(f"[red]Ошибка базы данных:[/red] {escape(str(exc))}")
+            console.print(f"[red]Database error:[/red] {escape(str(exc))}")
             raise typer.Exit(1) from exc
 
     return wrapper
@@ -162,20 +162,20 @@ def _order_table(orders: list[Order], config: Config) -> Table:
     wide = console.width >= 120
     table = Table(box=box.SIMPLE_HEAVY, header_style="bold cyan", expand=wide)
     table.add_column("ID", justify="right", no_wrap=True)
-    table.add_column("Тип", no_wrap=True)
-    table.add_column("Название", overflow="fold")
-    table.add_column("Заказчик", overflow="fold", no_wrap=not wide)
-    table.add_column("Дедлайн", no_wrap=True)
-    table.add_column("Статус", no_wrap=True)
+    table.add_column("Type", no_wrap=True)
+    table.add_column("Title", overflow="fold")
+    table.add_column("Client", overflow="fold", no_wrap=not wide)
+    table.add_column("Deadline", no_wrap=True)
+    table.add_column("Status", no_wrap=True)
     if wide:
-        table.add_column("Цена", justify="right", no_wrap=True)
-        table.add_column("Оплачено", justify="right", no_wrap=True)
-    table.add_column("Остаток", justify="right", no_wrap=True)
+        table.add_column("Price", justify="right", no_wrap=True)
+        table.add_column("Paid", justify="right", no_wrap=True)
+    table.add_column("Remaining", justify="right", no_wrap=True)
     for order in orders:
         cells = [
             str(order.id),
             order.kind_label,
-            escape(order.title) + (" [dim](архив)[/dim]" if order.archived else ""),
+            escape(order.title) + (" [dim](archived)[/dim]" if order.archived else ""),
             escape(order.client_name or "—"),
             rich_deadline(order, config.due_soon_days),
             rich_status(order),
@@ -196,13 +196,13 @@ def _project_table(projects: list[YchProject]) -> Table:
     wide = console.width >= 120
     table = Table(box=box.SIMPLE_HEAVY, header_style="bold cyan", expand=wide)
     table.add_column("ID", justify="right", no_wrap=True)
-    table.add_column("Проект", overflow="fold")
-    table.add_column("Статус", no_wrap=True)
-    table.add_column("Слоты", no_wrap=True)
+    table.add_column("Project", overflow="fold")
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Slots", no_wrap=True)
     if wide:
-        table.add_column("Ожидается", justify="right", no_wrap=True)
-        table.add_column("Получено", justify="right", no_wrap=True)
-    table.add_column("Остаток", justify="right", no_wrap=True)
+        table.add_column("Expected", justify="right", no_wrap=True)
+        table.add_column("Received", justify="right", no_wrap=True)
+    table.add_column("Remaining", justify="right", no_wrap=True)
     for project in projects:
         cells = [
             str(project.id),
@@ -225,14 +225,14 @@ def _project_table(projects: list[YchProject]) -> Table:
 def _client_table(clients: list[Client]) -> Table:
     table = Table(box=box.SIMPLE_HEAVY, header_style="bold cyan", expand=True)
     table.add_column("ID", justify="right", no_wrap=True)
-    table.add_column("Имя", overflow="fold")
-    table.add_column("Контакты", overflow="fold")
-    table.add_column("Заметка", overflow="fold")
+    table.add_column("Name", overflow="fold")
+    table.add_column("Contacts", overflow="fold")
+    table.add_column("Note", overflow="fold")
     for client in clients:
         contacts = ", ".join(contact_text(contact) for contact in client.contacts) or "—"
         table.add_row(
             str(client.id),
-            escape(client.name) + (" [dim](архив)[/dim]" if client.archived else ""),
+            escape(client.name) + (" [dim](archived)[/dim]" if client.archived else ""),
             escape(contacts),
             escape(client.notes or "—"),
         )
@@ -242,16 +242,16 @@ def _client_table(clients: list[Client]) -> Table:
 def _payments_table(payments, config: Config) -> Table:
     table = Table(box=box.SIMPLE_HEAVY, header_style="bold cyan", expand=True)
     table.add_column("ID", justify="right", no_wrap=True)
-    table.add_column("Дата", no_wrap=True)
-    table.add_column("Сумма", justify="right", no_wrap=True)
-    table.add_column("Способ", no_wrap=True)
-    table.add_column("Заметка", overflow="fold")
+    table.add_column("Date", no_wrap=True)
+    table.add_column("Amount", justify="right", no_wrap=True)
+    table.add_column("Method", no_wrap=True)
+    table.add_column("Note", overflow="fold")
     for payment in payments:
         table.add_row(
             str(payment.id),
             payment.paid_at,
             format_money(payment.amount_minor, payment.currency),
-            PAYMENT_METHOD_LABELS.get(payment.method, payment.method),
+            payment.method_label,
             escape(payment.note or "—"),
         )
     return table
@@ -259,7 +259,7 @@ def _payments_table(payments, config: Config) -> Table:
 
 def _show_contacts(client: Client) -> None:
     if not client.contacts:
-        console.print("[dim]Контактов нет.[/dim]")
+        console.print("[dim]No contacts.[/dim]")
         return
     for contact in client.contacts:
         marker = " [cyan]*[/cyan]" if contact.is_primary else ""
@@ -284,47 +284,47 @@ def _show_order(service: CommTrack, order: Order, as_json: bool = False) -> None
     info = Table.grid(padding=(0, 1))
     info.add_column(style="dim", no_wrap=True)
     info.add_column()
-    info.add_row("Тип", order.kind_label)
-    info.add_row("Статус", order.status_label)
-    info.add_row("Заказчик", escape(order.client_name or "—"))
+    info.add_row("Type", order.kind_label)
+    info.add_row("Status", order.status_label)
+    info.add_row("Client", escape(order.client_name or "—"))
     if project:
         info.add_row(
-            "YCH-проект",
-            f"#{project.id} {escape(project.title)} · слот {order.slot_number}",
+            "YCH project",
+            f"#{project.id} {escape(project.title)} · slot {order.slot_number}",
         )
     if order.deadline_date:
         info.add_row(
-            "Дедлайн",
+            "Deadline",
             format_deadline(order.deadline_date, order.deadline_time),
         )
     elif order.kind == "ych" and order.status == "open":
-        info.add_row("Дедлайн", "[dim]появится после бронирования[/dim]")
+        info.add_row("Deadline", "[dim]appears after booking[/dim]")
     else:
-        info.add_row("Дедлайн", "—")
+        info.add_row("Deadline", "—")
     if order.deadline_days is not None:
-        info.add_row("Срок", f"{deadline_days_label(order.deadline_days)} от создания")
-    info.add_row("Цена", format_money(order.price_minor, order.currency))
-    info.add_row("Оплачено", format_money(order.paid_minor, order.currency))
-    info.add_row("Остаток", format_money(order.balance_minor, order.currency))
-    info.add_row("Оплата", payment_state_label(order.payment_state))
+        info.add_row("Term", f"{deadline_days_label(order.deadline_days)} from creation")
+    info.add_row("Price", format_money(order.price_minor, order.currency))
+    info.add_row("Paid", format_money(order.paid_minor, order.currency))
+    info.add_row("Remaining", format_money(order.balance_minor, order.currency))
+    info.add_row("Payment", payment_state_label(order.payment_state))
     if order.description:
-        info.add_row("Описание", escape(order.description))
+        info.add_row("Description", escape(order.description))
     if order.params:
         info.add_row(
-            "Параметры",
+            "Parameters",
             "\n".join(f"{escape(key)} = {escape(value)}" for key, value in order.params.items()),
         )
     if order.notes:
-        info.add_row("Заметки", escape(order.notes))
+        info.add_row("Notes", escape(order.notes))
     console.print(info)
     if client:
-        console.print("\n[bold]Контакты заказчика[/bold]")
+        console.print("\n[bold]Client contacts[/bold]")
         _show_contacts(client)
     if payments:
-        console.print("\n[bold]Оплаты[/bold]")
+        console.print("\n[bold]Payments[/bold]")
         console.print(_payments_table(payments, service.config))
     else:
-        console.print("\n[dim]Оплат пока нет.[/dim]")
+        console.print("\n[dim]No payments yet.[/dim]")
 
 
 def _show_client(client: Client, as_json: bool = False) -> None:
@@ -333,13 +333,13 @@ def _show_client(client: Client, as_json: bool = False) -> None:
         return
     console.print(
         Panel.fit(
-            f"[bold]Заказчик #{client.id} · {escape(client.name)}[/bold]",
+            f"[bold]Client #{client.id} · {escape(client.name)}[/bold]",
             border_style="cyan",
         )
     )
     if client.notes:
         console.print(escape(client.notes))
-    console.print("\n[bold]Контакты[/bold]")
+    console.print("\n[bold]Contacts[/bold]")
     _show_contacts(client)
 
 
@@ -357,28 +357,28 @@ def _show_project(service: CommTrack, project: YchProject, as_json: bool = False
         return
     console.print(
         Panel.fit(
-            f"[bold]YCH-проект #{project.id} · {escape(project.title)}[/bold]",
+            f"[bold]YCH project #{project.id} · {escape(project.title)}[/bold]",
             border_style="magenta",
         )
     )
     info = Table.grid(padding=(0, 1))
     info.add_column(style="dim", no_wrap=True)
     info.add_column()
-    info.add_row("Статус", project.status_label)
-    info.add_row("Базовая цена", format_money(project.base_price_minor, project.currency))
-    info.add_row("Слоты", f"{project.slots_created} создано / {project.slots_total} заявлено")
-    info.add_row("Свободные", str(project.slots_open))
-    info.add_row("Ожидается", format_money(project.expected_minor, project.currency))
-    info.add_row("Получено", format_money(project.paid_minor, project.currency))
-    info.add_row("Остаток", format_money(project.outstanding_minor, project.currency))
+    info.add_row("Status", project.status_label)
+    info.add_row("Base price", format_money(project.base_price_minor, project.currency))
+    info.add_row("Slots", f"{project.slots_created} created / {project.slots_total} requested")
+    info.add_row("Open", str(project.slots_open))
+    info.add_row("Expected", format_money(project.expected_minor, project.currency))
+    info.add_row("Received", format_money(project.paid_minor, project.currency))
+    info.add_row("Remaining", format_money(project.outstanding_minor, project.currency))
     if project.description:
-        info.add_row("Описание", escape(project.description))
+        info.add_row("Description", escape(project.description))
     console.print(info)
     if slots:
-        console.print("\n[bold]Слоты[/bold]")
+        console.print("\n[bold]Slots[/bold]")
         console.print(_order_table(slots, service.config))
     else:
-        console.print("\n[dim]Слотов пока нет.[/dim]")
+        console.print("\n[dim]No slots yet.[/dim]")
 
 
 def _show_dashboard(service: CommTrack, as_json: bool = False) -> None:
@@ -387,19 +387,19 @@ def _show_dashboard(service: CommTrack, as_json: bool = False) -> None:
         _print_json(_dashboard_dict(dashboard))
         return
     summary = Text()
-    summary.append(f"Активных заказов: {dashboard.active_count}", style="bold")
-    summary.append(f" · свободных YCH-слотов: {dashboard.open_slots}", style="cyan")
+    summary.append(f"Active orders: {dashboard.active_count}", style="bold")
+    summary.append(f" · open YCH slots: {dashboard.open_slots}", style="cyan")
     if dashboard.overdue:
-        summary.append(f" · просрочено: {len(dashboard.overdue)}", style="bold red")
+        summary.append(f" · overdue: {len(dashboard.overdue)}", style="bold red")
     if dashboard.today:
-        summary.append(f" · сегодня: {len(dashboard.today)}", style="bold yellow")
+        summary.append(f" · today: {len(dashboard.today)}", style="bold yellow")
     console.print(Panel(summary, title="COMMTRACK", border_style="cyan"))
     if dashboard.totals:
         money_table = Table(box=box.SIMPLE, header_style="bold")
-        money_table.add_column("Валюта")
-        money_table.add_column("Ожидается", justify="right")
-        money_table.add_column("Получено", justify="right")
-        money_table.add_column("Остаток", justify="right")
+        money_table.add_column("Currency")
+        money_table.add_column("Expected", justify="right")
+        money_table.add_column("Received", justify="right")
+        money_table.add_column("Remaining", justify="right")
         for item in dashboard.totals:
             money_table.add_row(
                 item.currency,
@@ -412,19 +412,19 @@ def _show_dashboard(service: CommTrack, as_json: bool = False) -> None:
         month_text = " · ".join(
             format_money(item.received_minor, item.currency) for item in dashboard.month_received
         )
-        console.print(f"[dim]Получено в {dashboard.month}:[/dim] {month_text}")
+        console.print(f"[dim]Received in {dashboard.month}:[/dim] {month_text}")
     for title, orders in (
-        ("Просрочено", dashboard.overdue),
-        ("Сегодня", dashboard.today),
-        (f"Ближайшие {dashboard.due_soon_days} дн.", dashboard.soon),
-        ("Без дедлайна", dashboard.no_deadline),
+        ("Overdue", dashboard.overdue),
+        ("Today", dashboard.today),
+        (f"Upcoming {dashboard.due_soon_days} days", dashboard.soon),
+        ("No deadline", dashboard.no_deadline),
     ):
         if not orders:
             continue
         console.print(f"\n[bold]{title}[/bold]")
         console.print(_order_table(orders, service.config))
     if not any((dashboard.overdue, dashboard.today, dashboard.soon, dashboard.no_deadline)):
-        console.print("[green]Активных дедлайнов нет.[/green]")
+        console.print("[green]No active deadlines.[/green]")
 
 
 def _show_stats(report: EarningsReport, as_json: bool = False) -> None:
@@ -449,15 +449,15 @@ def _show_stats(report: EarningsReport, as_json: bool = False) -> None:
             }
         )
         return
-    title = f"Заработок за {report.month}" if report.month else "Заработок за всё время"
+    title = f"Earnings for {report.month}" if report.month else "Earnings for all time"
     console.print(Panel.fit(f"[bold]{title}[/bold]", border_style="green"))
     table = Table(box=box.SIMPLE_HEAVY, header_style="bold cyan", expand=True)
-    table.add_column("Валюта")
-    table.add_column("Тип")
-    table.add_column("Ожидается", justify="right")
-    table.add_column("Получено", justify="right")
-    table.add_column("Остаток", justify="right")
-    table.add_column("Заказы", justify="right")
+    table.add_column("Currency")
+    table.add_column("Type")
+    table.add_column("Expected", justify="right")
+    table.add_column("Received", justify="right")
+    table.add_column("Remaining", justify="right")
+    table.add_column("Orders", justify="right")
     for row in report.rows:
         table.add_row(
             row.currency,
@@ -465,27 +465,28 @@ def _show_stats(report: EarningsReport, as_json: bool = False) -> None:
             format_money(row.expected_minor, row.currency),
             format_money(row.received_minor, row.currency),
             format_money(row.outstanding_minor, row.currency),
-            f"{row.orders_count} ({row.paid_orders} оплачено)",
+            f"{row.orders_count} ({row.paid_orders} paid)",
         )
     if report.rows:
         console.print(table)
     else:
-        console.print("[dim]Данных за этот период нет.[/dim]")
+        console.print("[dim]No data for this period.[/dim]")
 
 
 @app.callback()
 def main(
     ctx: typer.Context,
     db: Path | None = typer.Option(
-        None, "--db", help="Путь к SQLite-базе. По умолчанию ~/.local/share/commtrack/commtrack.db."
+        None, "--db", help="SQLite database path. Default: ~/.local/share/commtrack/commtrack.db."
     ),
     config: Path | None = typer.Option(
-        None, "--config", help="Путь к config.toml. По умолчанию ~/.config/commtrack/config.toml."
+        None, "--config", help="config.toml path. Default: ~/.config/commtrack/config.toml."
     ),
 ) -> None:
     config_path = config or default_config_path()
     database = Database(db) if db else Database()
     configuration = Config.load(config_path)
+    set_locale(resolve_locale(configuration.language))
     ctx.obj = AppContext(database, configuration, config_path)
     if ctx.invoked_subcommand is None:
         if sys.stdout.isatty():
@@ -501,19 +502,22 @@ def main(
 @handle_errors
 def init(
     ctx: typer.Context,
-    currency: str | None = typer.Option(
-        None, "--currency", help="Валюта по умолчанию, например RUB."
+    currency: str | None = typer.Option(None, "--currency", help="Default currency, e.g. RUB."),
+    due_days: int | None = typer.Option(
+        None, "--due-days", help="Upcoming deadline horizon in days."
     ),
-    due_days: int | None = typer.Option(None, "--due-days", help="Горизонт ближайших дедлайнов."),
     default_deadline_days: int | None = typer.Option(
         None,
         "--default-deadline-days",
-        help="Срок по умолчанию для новых заказов и бронируемых слотов.",
+        help="Default term for new orders and booked slots.",
     ),
-    theme: str | None = typer.Option(None, "--theme", help="Тема Textual."),
+    theme: str | None = typer.Option(None, "--theme", help="Textual theme."),
+    language: str | None = typer.Option(
+        None, "--language", help="Interface language: auto, en, ru."
+    ),
     notifications: bool = typer.Option(True, "--notifications/--no-notifications"),
 ) -> None:
-    """Создать конфиг и базу."""
+    """Create the config and database."""
     app_ctx: AppContext = ctx.obj
     if currency:
         app_ctx.config.default_currency = normalize_currency(currency)
@@ -523,19 +527,24 @@ def init(
         app_ctx.config.default_deadline_days = max(0, min(default_deadline_days, 3650))
     if theme:
         app_ctx.config.theme = theme
+    if language is not None:
+        normalized = language.strip().lower()
+        if normalized not in {"auto", "en", "ru"}:
+            raise ValidationError("Language must be auto, en, or ru.")
+        app_ctx.config.language = normalized
     app_ctx.config.notifications = notifications
     config_path = app_ctx.config.save(app_ctx.config_path)
     app_ctx.db.initialize()
-    console.print("[green]COMMTRACK инициализирован.[/green]")
-    console.print(f"База: {app_ctx.db.path}")
-    console.print(f"Конфиг: {config_path}")
-    console.print(f"Валюта по умолчанию: {app_ctx.config.default_currency}")
+    console.print("[green]COMMTRACK initialized.[/green]")
+    console.print(f"Database: {app_ctx.db.path}")
+    console.print(f"Config: {config_path}")
+    console.print(f"Default currency: {app_ctx.config.default_currency}")
 
 
 @app.command()
 @handle_errors
 def tui(ctx: typer.Context) -> None:
-    """Открыть полноэкранный интерфейс."""
+    """Open the full-screen interface."""
     from commtrack.tui.app import run_tui
 
     app_ctx: AppContext = ctx.obj
@@ -544,7 +553,7 @@ def tui(ctx: typer.Context) -> None:
 
 @app.command()
 def version() -> None:
-    """Показать версию."""
+    """Show the version."""
     typer.echo(f"COMMTRACK {__version__}")
 
 
@@ -552,25 +561,25 @@ def version() -> None:
 @handle_errors
 def add_commission(
     ctx: typer.Context,
-    title: str = typer.Option(..., "--title", "-t", help="Название заказа."),
-    client: str | None = typer.Option(None, "--client", "-c", help="ID или имя заказчика."),
-    price: str = typer.Option("0", "--price", "-p", help="Цена, например 5000 или 5000,50."),
-    currency: str | None = typer.Option(None, "--currency", help="Валюта заказа."),
+    title: str = typer.Option(..., "--title", "-t", help="Order title."),
+    client: str | None = typer.Option(None, "--client", "-c", help="Client ID or name."),
+    price: str = typer.Option("0", "--price", "-p", help="Price, e.g. 5000 or 5000.50."),
+    currency: str | None = typer.Option(None, "--currency", help="Order currency."),
     due: str | None = typer.Option(
-        None, "--due", "-d", help="Точный дедлайн: 2026-12-05 или 2026-12-05 18:00."
+        None, "--due", "-d", help="Exact deadline: 2026-12-05 or 2026-12-05 18:00."
     ),
-    days: int | None = typer.Option(None, "--days", help="Срок в днях от даты создания заказа."),
-    status: str = typer.Option("inquiry", "--status", "-s", help="Статус заказа."),
-    description: str = typer.Option("", "--description", help="Описание."),
-    notes: str = typer.Option("", "--notes", help="Заметки."),
-    param: list[str] | None = typer.Option(None, "--param", "-P", help="Параметр key=value."),
-    start: str | None = typer.Option(None, "--start", help="Дата начала."),
+    days: int | None = typer.Option(None, "--days", help="Term in days from order creation."),
+    status: str = typer.Option("inquiry", "--status", "-s", help="Order status."),
+    description: str = typer.Option("", "--description", help="Description."),
+    notes: str = typer.Option("", "--notes", help="Notes."),
+    param: list[str] | None = typer.Option(None, "--param", "-P", help="Parameter key=value."),
+    start: str | None = typer.Option(None, "--start", help="Start date."),
 ) -> None:
-    """Добавить коммишку."""
+    """Add a commission."""
     service = _service(ctx)
     currency_code = _currency(service, currency)
     if days is not None and due is not None:
-        raise ValidationError("Выберите срок в днях или точную дату, но не оба варианта.")
+        raise ValidationError("Choose either a term in days or an exact date, not both.")
     if days is not None:
         deadline_days = days
         deadline_date = None
@@ -593,7 +602,7 @@ def add_commission(
         notes=notes,
         start_date=start,
     )
-    console.print(f"[green]Создана коммишка #{order.id}.[/green]")
+    console.print(f"[green]Commission #{order.id} created.[/green]")
     _show_order(service, order)
 
 
@@ -601,16 +610,16 @@ def add_commission(
 @handle_errors
 def ych_new(
     ctx: typer.Context,
-    title: str = typer.Argument(..., help="Название YCH-проекта."),
-    price: str = typer.Option("0", "--price", "-p", help="Базовая цена слота."),
-    currency: str | None = typer.Option(None, "--currency", help="Валюта проекта."),
-    slots: int = typer.Option(0, "--slots", "-n", help="Количество слотов."),
-    description: str = typer.Option("", "--description", help="Описание."),
+    title: str = typer.Argument(..., help="YCH project title."),
+    price: str = typer.Option("0", "--price", "-p", help="Base slot price."),
+    currency: str | None = typer.Option(None, "--currency", help="Project currency."),
+    slots: int = typer.Option(0, "--slots", "-n", help="Number of slots."),
+    description: str = typer.Option("", "--description", help="Description."),
     auto_slots: bool = typer.Option(
-        True, "--auto-slots/--no-auto-slots", help="Создать слоты сразу."
+        True, "--auto-slots/--no-auto-slots", help="Create slots immediately."
     ),
 ) -> None:
-    """Создать YCH-проект."""
+    """Create a YCH project."""
     service = _service(ctx)
     currency_code = _currency(service, currency)
     project = service.add_ych_project(
@@ -621,7 +630,7 @@ def ych_new(
         description=description,
         auto_create_slots=auto_slots and slots > 0,
     )
-    console.print(f"[green]Создан YCH-проект #{project.id}.[/green]")
+    console.print(f"[green]YCH project #{project.id} created.[/green]")
     _show_project(service, project)
 
 
@@ -629,17 +638,17 @@ def ych_new(
 @handle_errors
 def ych_list(
     ctx: typer.Context,
-    all_projects: bool = typer.Option(False, "--all", help="Показать архив."),
-    search: str | None = typer.Option(None, "--search", help="Поиск по названию."),
-    as_json: bool = typer.Option(False, "--json", help="JSON-вывод."),
+    all_projects: bool = typer.Option(False, "--all", help="Show archived."),
+    search: str | None = typer.Option(None, "--search", help="Search by title."),
+    as_json: bool = typer.Option(False, "--json", help="JSON output."),
 ) -> None:
-    """Список YCH-проектов."""
+    """List YCH projects."""
     service = _service(ctx)
     projects = service.list_ych_projects(include_archived=all_projects, search=search)
     if as_json:
         _print_json([project_to_dict(project) for project in projects])
     elif not projects:
-        console.print("[dim]YCH-проектов нет.[/dim]")
+        console.print("[dim]No YCH projects.[/dim]")
     else:
         console.print(_project_table(projects))
 
@@ -648,10 +657,10 @@ def ych_list(
 @handle_errors
 def ych_show(
     ctx: typer.Context,
-    project_id: int = typer.Argument(..., help="ID YCH-проекта."),
-    as_json: bool = typer.Option(False, "--json", help="JSON-вывод."),
+    project_id: int = typer.Argument(..., help="YCH project ID."),
+    as_json: bool = typer.Option(False, "--json", help="JSON output."),
 ) -> None:
-    """Показать YCH-проект и слоты."""
+    """Show a YCH project and its slots."""
     service = _service(ctx)
     _show_project(service, service.get_ych_project(project_id), as_json)
 
@@ -660,28 +669,28 @@ def ych_show(
 @handle_errors
 def ych_add_slot(
     ctx: typer.Context,
-    project_id: int = typer.Argument(..., help="ID YCH-проекта."),
+    project_id: int = typer.Argument(..., help="YCH project ID."),
     slot: int | None = typer.Option(
-        None, "--slot", "-n", help="Номер слота; по умолчанию следующий."
+        None, "--slot", "-n", help="Slot number; defaults to the next one."
     ),
-    client: str | None = typer.Option(None, "--client", "-c", help="ID или имя заказчика."),
-    title: str | None = typer.Option(None, "--title", "-t", help="Название слота."),
-    price: str | None = typer.Option(None, "--price", "-p", help="Цена слота."),
+    client: str | None = typer.Option(None, "--client", "-c", help="Client ID or name."),
+    title: str | None = typer.Option(None, "--title", "-t", help="Slot title."),
+    price: str | None = typer.Option(None, "--price", "-p", help="Slot price."),
     due: str | None = typer.Option(
-        None, "--due", "-d", help="Точный дедлайн слота: 2026-12-05 или 2026-12-05 18:00."
+        None, "--due", "-d", help="Exact slot deadline: 2026-12-05 or 2026-12-05 18:00."
     ),
-    days: int | None = typer.Option(None, "--days", help="Срок в днях от даты создания слота."),
-    status: str | None = typer.Option(None, "--status", "-s", help="Статус слота."),
-    description: str = typer.Option("", "--description", help="Описание."),
-    notes: str = typer.Option("", "--notes", help="Заметки."),
-    param: list[str] | None = typer.Option(None, "--param", "-P", help="Параметр key=value."),
+    days: int | None = typer.Option(None, "--days", help="Term in days from slot creation."),
+    status: str | None = typer.Option(None, "--status", "-s", help="Slot status."),
+    description: str = typer.Option("", "--description", help="Description."),
+    notes: str = typer.Option("", "--notes", help="Notes."),
+    param: list[str] | None = typer.Option(None, "--param", "-P", help="Parameter key=value."),
 ) -> None:
-    """Добавить слот в YCH-проект."""
+    """Add a slot to a YCH project."""
     service = _service(ctx)
     project = service.get_ych_project(project_id)
     price_minor = _money_input(price, project.currency) if price is not None else None
     if days is not None and due is not None:
-        raise ValidationError("Выберите срок в днях или точную дату, но не оба варианта.")
+        raise ValidationError("Choose either a term in days or an exact date, not both.")
     if days is not None:
         deadline_days = days
         deadline_date = None
@@ -703,7 +712,7 @@ def ych_add_slot(
         params=parse_params("\n".join(param or [])),
         notes=notes,
     )
-    console.print(f"[green]Добавлен слот #{order.slot_number} (заказ #{order.id}).[/green]")
+    console.print(f"[green]Slot #{order.slot_number} added (order #{order.id}).[/green]")
     _show_order(service, order)
 
 
@@ -711,44 +720,46 @@ def ych_add_slot(
 @handle_errors
 def ych_archive(
     ctx: typer.Context,
-    project_id: int = typer.Argument(..., help="ID YCH-проекта."),
+    project_id: int = typer.Argument(..., help="YCH project ID."),
 ) -> None:
-    """Архивировать YCH-проект."""
+    """Archive a YCH project."""
     service = _service(ctx)
     service.archive_ych_project(project_id)
-    console.print(f"[green]YCH-проект #{project_id} отправлен в архив.[/green]")
+    console.print(f"[green]YCH project #{project_id} archived.[/green]")
 
 
 @ych_app.command("restore")
 @handle_errors
 def ych_restore(
     ctx: typer.Context,
-    project_id: int = typer.Argument(..., help="ID YCH-проекта."),
+    project_id: int = typer.Argument(..., help="YCH project ID."),
 ) -> None:
-    """Вернуть YCH-проект из архива."""
+    """Restore a YCH project from the archive."""
     service = _service(ctx)
     service.update_ych_project(project_id, status="open")
-    console.print(f"[green]YCH-проект #{project_id} возвращён из архива.[/green]")
+    console.print(f"[green]YCH project #{project_id} restored from the archive.[/green]")
 
 
 @app.command("list")
 @handle_errors
 def list_orders(
     ctx: typer.Context,
-    kind: str | None = typer.Option(None, "--type", help="commission или ych."),
-    project: int | None = typer.Option(None, "--project", help="ID YCH-проекта."),
-    status: str | None = typer.Option(None, "--status", help="Статус или несколько через запятую."),
-    client: str | None = typer.Option(None, "--client", help="ID или имя заказчика."),
-    overdue: bool = typer.Option(False, "--overdue", help="Только просроченные."),
-    due: int | None = typer.Option(None, "--due", help="Дедлайн в ближайшие N дней."),
-    all_orders: bool = typer.Option(False, "--all", help="Показать архив."),
-    search: str | None = typer.Option(None, "--search", help="Поиск по названию/заказчику."),
+    kind: str | None = typer.Option(None, "--type", help="commission or ych."),
+    project: int | None = typer.Option(None, "--project", help="YCH project ID."),
+    status: str | None = typer.Option(
+        None, "--status", help="Status or several comma-separated values."
+    ),
+    client: str | None = typer.Option(None, "--client", help="Client ID or name."),
+    overdue: bool = typer.Option(False, "--overdue", help="Only overdue."),
+    due: int | None = typer.Option(None, "--due", help="Deadline within the next N days."),
+    all_orders: bool = typer.Option(False, "--all", help="Show archived."),
+    search: str | None = typer.Option(None, "--search", help="Search by title/client."),
     sort: str = typer.Option(
         "deadline", "--sort", help="deadline, created, price, client, status."
     ),
-    as_json: bool = typer.Option(False, "--json", help="JSON-вывод."),
+    as_json: bool = typer.Option(False, "--json", help="JSON output."),
 ) -> None:
-    """Список заказов."""
+    """List orders."""
     service = _service(ctx)
     client_id = _client_id(service, client) if client else None
     orders = service.list_orders(
@@ -765,7 +776,7 @@ def list_orders(
     if as_json:
         _print_json([order_to_dict(order) for order in orders])
     elif not orders:
-        console.print("[dim]Заказов нет.[/dim]")
+        console.print("[dim]No orders.[/dim]")
     else:
         console.print(_order_table(orders, service.config))
 
@@ -774,10 +785,10 @@ def list_orders(
 @handle_errors
 def show(
     ctx: typer.Context,
-    order_id: int = typer.Argument(..., help="ID заказа."),
-    as_json: bool = typer.Option(False, "--json", help="JSON-вывод."),
+    order_id: int = typer.Argument(..., help="Order ID."),
+    as_json: bool = typer.Option(False, "--json", help="JSON output."),
 ) -> None:
-    """Показать заказ."""
+    """Show an order."""
     service = _service(ctx)
     _show_order(service, service.get_order(order_id), as_json)
 
@@ -786,21 +797,21 @@ def show(
 @handle_errors
 def edit(
     ctx: typer.Context,
-    order_id: int = typer.Argument(..., help="ID заказа."),
+    order_id: int = typer.Argument(..., help="Order ID."),
     title: str | None = typer.Option(None, "--title", "-t"),
     client: str | None = typer.Option(None, "--client", "-c"),
     price: str | None = typer.Option(None, "--price", "-p"),
     currency: str | None = typer.Option(None, "--currency"),
-    due: str | None = typer.Option(None, "--due", "-d", help="Точный дедлайн или '-' для очистки."),
-    days: int | None = typer.Option(None, "--days", help="Срок в днях от даты создания заказа."),
+    due: str | None = typer.Option(None, "--due", "-d", help="Exact deadline or '-' to clear."),
+    days: int | None = typer.Option(None, "--days", help="Term in days from order creation."),
     status: str | None = typer.Option(None, "--status", "-s"),
     description: str | None = typer.Option(None, "--description"),
     notes: str | None = typer.Option(None, "--notes"),
-    param: list[str] | None = typer.Option(None, "--param", "-P", help="Новый набор параметров."),
-    archive: bool = typer.Option(False, "--archive", help="Архивировать."),
-    restore: bool = typer.Option(False, "--restore", help="Вернуть из архива."),
+    param: list[str] | None = typer.Option(None, "--param", "-P", help="New set of parameters."),
+    archive: bool = typer.Option(False, "--archive", help="Archive."),
+    restore: bool = typer.Option(False, "--restore", help="Restore from the archive."),
 ) -> None:
-    """Изменить заказ."""
+    """Edit an order."""
     service = _service(ctx)
     order = service.get_order(order_id)
     updates: dict[str, Any] = {}
@@ -813,7 +824,7 @@ def edit(
     if currency is not None:
         updates["currency"] = normalize_currency(currency)
     if due is not None and days is not None:
-        raise ValidationError("Выберите срок в днях или точную дату, но не оба варианта.")
+        raise ValidationError("Choose either a term in days or an exact date, not both.")
     if days is not None:
         updates["deadline_days"] = days
     elif due is not None:
@@ -832,9 +843,9 @@ def edit(
     if restore:
         updates["archived"] = False
     if not updates:
-        raise ValidationError("Не указано ни одного изменения.")
+        raise ValidationError("No changes specified.")
     updated = service.update_order(order_id, **updates)
-    console.print(f"[green]Заказ #{updated.id} обновлён.[/green]")
+    console.print(f"[green]Order #{updated.id} updated.[/green]")
     _show_order(service, updated)
 
 
@@ -842,27 +853,27 @@ def edit(
 @handle_errors
 def status(
     ctx: typer.Context,
-    order_id: int = typer.Argument(..., help="ID заказа."),
-    new_status: str = typer.Argument(..., help="Новый статус."),
+    order_id: int = typer.Argument(..., help="Order ID."),
+    new_status: str = typer.Argument(..., help="New status."),
 ) -> None:
-    """Сменить статус заказа."""
+    """Change an order status."""
     service = _service(ctx)
     order = service.set_status(order_id, new_status)
-    console.print(f"[green]Статус заказа #{order.id}: {order.status_label}.[/green]")
+    console.print(f"[green]Order #{order.id} status: {order.status_label}.[/green]")
 
 
 @app.command()
 @handle_errors
 def due(
     ctx: typer.Context,
-    order_id: int = typer.Argument(..., help="ID заказа."),
-    date_value: str | None = typer.Argument(None, help="Точная дата/время или '-' для очистки."),
-    days: int | None = typer.Option(None, "--days", help="Срок в днях от даты создания заказа."),
+    order_id: int = typer.Argument(..., help="Order ID."),
+    date_value: str | None = typer.Argument(None, help="Exact date/time or '-' to clear."),
+    days: int | None = typer.Option(None, "--days", help="Term in days from order creation."),
 ) -> None:
-    """Установить дедлайн заказа."""
+    """Set an order deadline."""
     service = _service(ctx)
     if days is not None and date_value is not None:
-        raise ValidationError("Выберите срок в днях или точную дату, но не оба варианта.")
+        raise ValidationError("Choose either a term in days or an exact date, not both.")
     if days is not None:
         order = service.update_order(order_id, deadline_days=days)
     elif date_value is not None:
@@ -874,27 +885,27 @@ def due(
             deadline_time=deadline_time,
         )
     else:
-        raise ValidationError("Укажите дату или срок в днях.")
+        raise ValidationError("Specify a date or a number of days.")
     deadline_text = format_deadline(order.deadline_date, order.deadline_time)
     suffix = (
-        f" · {deadline_days_label(order.deadline_days)} от создания"
+        f" · {deadline_days_label(order.deadline_days)} from creation"
         if order.deadline_days is not None
         else ""
     )
-    console.print(f"[green]Дедлайн заказа #{order.id}: {deadline_text}{suffix}.[/green]")
+    console.print(f"[green]Order #{order.id} deadline: {deadline_text}{suffix}.[/green]")
 
 
 @app.command()
 @handle_errors
 def pay(
     ctx: typer.Context,
-    order_id: int = typer.Argument(..., help="ID заказа."),
-    amount: str = typer.Argument(..., help="Сумма оплаты."),
-    method: str = typer.Option("other", "--method", "-m", help="Способ оплаты."),
-    paid_at: str | None = typer.Option(None, "--date", help="Дата оплаты."),
-    note: str = typer.Option("", "--note", help="Комментарий."),
+    order_id: int = typer.Argument(..., help="Order ID."),
+    amount: str = typer.Argument(..., help="Payment amount."),
+    method: str = typer.Option("other", "--method", "-m", help="Payment method."),
+    paid_at: str | None = typer.Option(None, "--date", help="Payment date."),
+    note: str = typer.Option("", "--note", help="Comment."),
 ) -> None:
-    """Добавить оплату."""
+    """Add a payment."""
     service = _service(ctx)
     order = service.get_order(order_id)
     payment = service.add_payment(
@@ -906,12 +917,12 @@ def pay(
     )
     updated = service.get_order(order_id)
     console.print(
-        f"[green]Оплата {format_money(payment.amount_minor, payment.currency)} "
-        f"добавлена к заказу #{order_id}.[/green]"
+        f"[green]Payment {format_money(payment.amount_minor, payment.currency)} "
+        f"added to order #{order_id}.[/green]"
     )
     console.print(
-        f"Оплачено: {format_money(updated.paid_minor, updated.currency)} · "
-        f"остаток: {format_money(updated.balance_minor, updated.currency)}"
+        f"Paid: {format_money(updated.paid_minor, updated.currency)} · "
+        f"remaining: {format_money(updated.balance_minor, updated.currency)}"
     )
 
 
@@ -919,9 +930,9 @@ def pay(
 @handle_errors
 def today(
     ctx: typer.Context,
-    as_json: bool = typer.Option(False, "--json", help="JSON-вывод."),
+    as_json: bool = typer.Option(False, "--json", help="JSON output."),
 ) -> None:
-    """Дедлайны и сводка на сегодня."""
+    """Deadlines and today's summary."""
     _show_dashboard(_service(ctx), as_json)
 
 
@@ -929,12 +940,12 @@ def today(
 @handle_errors
 def stats(
     ctx: typer.Context,
-    month: str | None = typer.Option(None, "--month", "-m", help="Месяц YYYY-MM."),
-    kind: str | None = typer.Option(None, "--type", help="commission или ych."),
-    currency: str | None = typer.Option(None, "--currency", help="Валюта."),
-    as_json: bool = typer.Option(False, "--json", help="JSON-вывод."),
+    month: str | None = typer.Option(None, "--month", "-m", help="Month YYYY-MM."),
+    kind: str | None = typer.Option(None, "--type", help="commission or ych."),
+    currency: str | None = typer.Option(None, "--currency", help="Currency."),
+    as_json: bool = typer.Option(False, "--json", help="JSON output."),
 ) -> None:
-    """Заработок по месяцам и валютам."""
+    """Earnings by month and currency."""
     service = _service(ctx)
     if month:
         parse_month(month)
@@ -946,10 +957,10 @@ def stats(
 @handle_errors
 def export(
     ctx: typer.Context,
-    format: str = typer.Option("json", "--format", "-f", help="json или csv."),
-    output: Path | None = typer.Option(None, "--output", "-o", help="Файл или папка."),
+    format: str = typer.Option("json", "--format", "-f", help="json or csv."),
+    output: Path | None = typer.Option(None, "--output", "-o", help="File or directory."),
 ) -> None:
-    """Экспорт данных."""
+    """Export data."""
     service = _service(ctx)
     fmt = format.lower()
     if fmt == "json":
@@ -957,49 +968,51 @@ def export(
             typer.echo(service.export_json())
         else:
             path = service.export_json(output)
-            console.print(f"[green]JSON экспортирован: {path}[/green]")
+            console.print(f"[green]JSON exported: {path}[/green]")
     elif fmt == "csv":
         target = output or Path.cwd() / f"commtrack-export-{date.today():%Y%m%d}"
         path = service.export_csv(target)
-        console.print(f"[green]CSV экспортирован: {path}[/green]")
+        console.print(f"[green]CSV exported: {path}[/green]")
     else:
-        raise ValidationError("Формат должен быть json или csv.")
+        raise ValidationError("Format must be json or csv.")
 
 
 @app.command()
 @handle_errors
 def backup(
     ctx: typer.Context,
-    output: Path | None = typer.Option(None, "--output", "-o", help="Путь к резервной копии."),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Backup path."),
 ) -> None:
-    """Сделать резервную копию базы."""
+    """Back up the database."""
     path = _service(ctx).backup(output)
-    console.print(f"[green]Резервная копия: {path}[/green]")
+    console.print(f"[green]Backup: {path}[/green]")
 
 
 @app.command()
 @handle_errors
 def check(
     ctx: typer.Context,
-    notify: bool = typer.Option(False, "--notify", help="Отправить notify-send."),
+    notify: bool = typer.Option(False, "--notify", help="Send a notify-send notification."),
 ) -> None:
-    """Проверить дедлайны для cron/systemd."""
+    """Check deadlines for cron/systemd."""
     service = _service(ctx)
     if notify:
         message, sent = notify_due(service)
         console.print(message)
         if not sent:
-            console.print("[dim]notify-send не найден; сообщение выведено в терминал.[/dim]")
+            console.print(
+                "[dim]notify-send was not found; the message was printed to the terminal.[/dim]"
+            )
     else:
         dashboard = service.dashboard()
         console.print(
-            f"Просрочено: {len(dashboard.overdue)} · сегодня: {len(dashboard.today)} · "
-            f"ближайшие {dashboard.due_soon_days} дн.: {len(dashboard.soon)}"
+            f"Overdue: {len(dashboard.overdue)} · today: {len(dashboard.today)} · "
+            f"upcoming {dashboard.due_soon_days} days: {len(dashboard.soon)}"
         )
         for title, orders in (
-            ("Просрочено", dashboard.overdue),
-            ("Сегодня", dashboard.today),
-            ("Ближайшие", dashboard.soon),
+            ("Overdue", dashboard.overdue),
+            ("Today", dashboard.today),
+            ("Upcoming", dashboard.soon),
         ):
             if orders:
                 console.print(f"\n[bold]{title}[/bold]")
@@ -1010,12 +1023,12 @@ def check(
 @handle_errors
 def client_add(
     ctx: typer.Context,
-    name: str = typer.Option(..., "--name", "-n", help="Имя заказчика."),
+    name: str = typer.Option(..., "--name", "-n", help="Client name."),
     telegram: str | None = typer.Option(None, "--telegram", help="Telegram username."),
-    discord: str | None = typer.Option(None, "--discord", help="Discord username или ID."),
-    notes: str = typer.Option("", "--notes", help="Заметка."),
+    discord: str | None = typer.Option(None, "--discord", help="Discord username or ID."),
+    notes: str = typer.Option("", "--notes", help="Note."),
 ) -> None:
-    """Добавить заказчика."""
+    """Add a client."""
     service = _service(ctx)
     contacts: list[dict[str, Any]] = []
     if telegram:
@@ -1023,7 +1036,7 @@ def client_add(
     if discord:
         contacts.append({"platform": "discord", "handle": discord, "is_primary": not telegram})
     client = service.add_client(name, notes=notes, contacts=contacts)
-    console.print(f"[green]Заказчик #{client.id} создан.[/green]")
+    console.print(f"[green]Client #{client.id} created.[/green]")
     _show_client(client)
 
 
@@ -1031,17 +1044,17 @@ def client_add(
 @handle_errors
 def client_list(
     ctx: typer.Context,
-    all_clients: bool = typer.Option(False, "--all", help="Показать архив."),
-    search: str | None = typer.Option(None, "--search", help="Поиск по имени."),
-    as_json: bool = typer.Option(False, "--json", help="JSON-вывод."),
+    all_clients: bool = typer.Option(False, "--all", help="Show archived."),
+    search: str | None = typer.Option(None, "--search", help="Search by name."),
+    as_json: bool = typer.Option(False, "--json", help="JSON output."),
 ) -> None:
-    """Список заказчиков."""
+    """List clients."""
     service = _service(ctx)
     clients = service.list_clients(include_archived=all_clients, search=search)
     if as_json:
         _print_json([client_to_dict(client) for client in clients])
     elif not clients:
-        console.print("[dim]Заказчиков нет.[/dim]")
+        console.print("[dim]No clients.[/dim]")
     else:
         console.print(_client_table(clients))
 
@@ -1050,10 +1063,10 @@ def client_list(
 @handle_errors
 def client_show(
     ctx: typer.Context,
-    client: str = typer.Argument(..., help="ID или имя заказчика."),
-    as_json: bool = typer.Option(False, "--json", help="JSON-вывод."),
+    client: str = typer.Argument(..., help="Client ID or name."),
+    as_json: bool = typer.Option(False, "--json", help="JSON output."),
 ) -> None:
-    """Показать заказчика."""
+    """Show a client."""
     service = _service(ctx)
     _show_client(service.resolve_client(client), as_json)
 
@@ -1062,18 +1075,18 @@ def client_show(
 @handle_errors
 def client_edit(
     ctx: typer.Context,
-    client: str = typer.Argument(..., help="ID или имя заказчика."),
+    client: str = typer.Argument(..., help="Client ID or name."),
     name: str | None = typer.Option(None, "--name", "-n"),
     notes: str | None = typer.Option(None, "--notes"),
     archive: bool = typer.Option(False, "--archive"),
     restore: bool = typer.Option(False, "--restore"),
 ) -> None:
-    """Изменить заказчика."""
+    """Edit a client."""
     service = _service(ctx)
     resolved = service.resolve_client(client)
     archived = True if archive else False if restore else None
     updated = service.update_client(resolved.id, name=name, notes=notes, archived=archived)
-    console.print(f"[green]Заказчик #{updated.id} обновлён.[/green]")
+    console.print(f"[green]Client #{updated.id} updated.[/green]")
     _show_client(updated)
 
 
@@ -1081,18 +1094,18 @@ def client_edit(
 @handle_errors
 def client_contact_add(
     ctx: typer.Context,
-    client: str = typer.Argument(..., help="ID или имя заказчика."),
-    platform: str = typer.Option("telegram", "--platform", help="telegram или discord."),
-    handle: str = typer.Option(..., "--handle", help="Username, ID или ссылка."),
-    url: str | None = typer.Option(None, "--url", help="Ссылка на профиль."),
-    primary: bool = typer.Option(False, "--primary", help="Сделать основным."),
+    client: str = typer.Argument(..., help="Client ID or name."),
+    platform: str = typer.Option("telegram", "--platform", help="telegram or discord."),
+    handle: str = typer.Option(..., "--handle", help="Username, ID, or URL."),
+    url: str | None = typer.Option(None, "--url", help="Profile URL."),
+    primary: bool = typer.Option(False, "--primary", help="Make primary."),
     note: str = typer.Option("", "--note"),
 ) -> None:
-    """Добавить контакт заказчика."""
+    """Add a client contact."""
     service = _service(ctx)
     resolved = service.resolve_client(client)
     contact = service.add_contact(resolved.id, platform, handle, url, primary, note)
-    console.print(f"[green]Контакт #{contact.id} добавлен.[/green]")
+    console.print(f"[green]Contact #{contact.id} added.[/green]")
     console.print(rich_contact(contact))
 
 
@@ -1100,11 +1113,11 @@ def client_contact_add(
 @handle_errors
 def client_contact_remove(
     ctx: typer.Context,
-    contact_id: int = typer.Argument(..., help="ID контакта."),
+    contact_id: int = typer.Argument(..., help="Contact ID."),
 ) -> None:
-    """Удалить контакт."""
+    """Delete a contact."""
     _service(ctx).remove_contact(contact_id)
-    console.print(f"[green]Контакт #{contact_id} удалён.[/green]")
+    console.print(f"[green]Contact #{contact_id} deleted.[/green]")
 
 
 if __name__ == "__main__":

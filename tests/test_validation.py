@@ -4,10 +4,12 @@ from datetime import date, timedelta
 
 import pytest
 
+from commtrack.i18n import set_locale
 from commtrack.validation import (
     ValidationError,
     compute_deadline_from_created,
     deadline_days_label,
+    format_deadline,
     format_money,
     format_money_plain,
     parse_date,
@@ -24,13 +26,13 @@ def test_money_roundtrip_rub():
     assert parse_money("5 000,50", "RUB") == 500050
     assert parse_money("5000.5", "RUB") == 500050
     assert parse_money("5,000.50", "RUB") == 500050
-    assert format_money(500050, "RUB").replace("\u00a0", " ") == "5 000,50 RUB"
+    assert format_money(500050, "RUB") == "5,000.50 RUB"
     assert format_money_plain(500050, "RUB") == "5000.50"
 
 
 def test_money_zero_decimal_currency():
     assert parse_money("1500", "JPY") == 1500
-    assert format_money(1500, "JPY").replace("\u00a0", " ") == "1 500 JPY"
+    assert format_money(1500, "JPY") == "1,500 JPY"
 
 
 def test_money_rejects_negative():
@@ -82,12 +84,20 @@ def test_deadline_interval_helpers():
     assert validate_deadline_days(None) is None
     with pytest.raises(ValidationError):
         validate_deadline_days(-1)
-    assert deadline_days_label(1) == "1 день"
-    assert deadline_days_label(3) == "3 дня"
-    assert deadline_days_label(14) == "14 дней"
-    assert deadline_days_label(21) == "21 день"
+    assert deadline_days_label(1) == "1 day"
+    assert deadline_days_label(3) == "3 days"
+    assert deadline_days_label(14) == "14 days"
+    assert deadline_days_label(21) == "21 days"
     assert compute_deadline_from_created("2026-11-29T12:00:00", 7, "18:00") == (
         "2026-12-06",
         "18:00",
     )
     assert compute_deadline_from_created("2026-11-29", 0) == ("2026-11-29", None)
+
+
+def test_russian_formatting():
+    set_locale("ru")
+    assert format_money(500050, "RUB") == "5\u00a0000,50 RUB"
+    assert format_deadline("2026-12-05", "18:00") == "05.12.2026 18:00"
+    assert deadline_days_label(3) == "3 дня"
+    set_locale("en")
